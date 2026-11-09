@@ -1,0 +1,187 @@
+[
+  {
+    "id": "dongguan-gjj",
+    "region": "广东 · 东莞",
+    "system": "住房公积金网上办事大厅",
+    "name": "深圳CA数字证书EKEY管理工具（东莞公积金）",
+    "notes": "当前3.7.1.9驱动包安装期间发生过系统蓝屏重启，已暂停自动安装、卸载和清理，等待兼容安装包验证。",
+    "installNotice": "请保存网页内容，关闭使用CA的浏览器并拔出USBKey。官方安装器可能关闭IE及已有CA助手，替换旧版深圳CA，并安装或卸载共用的USBKey和NETCA组件，其他使用这些CA的业务也可能受影响。",
+    "packages": [
+      {
+        "id": "szca-dongguan",
+        "name": "东莞公积金CA驱动3.7.1.9",
+        "type": "exe",
+        "url": "https://wb.dggjj.dg.gov.cn/gjjwt//online-service-hall/public/excel/downloadZip?fileName=CaKeyDriver.zip&fileNameCN=CA%E8%AF%81%E4%B9%A6%E9%A9%B1%E5%8A%A8%EF%BC%88Windows%E7%89%88%E6%9C%AC%EF%BC%89",
+        "sha256": "69cfeceadb15c35e26394cf955b5fb85a45ee676369f6f44c36386ead79b7e65",
+        "archiveEntry": "20260327东莞公积金驱动SZCA_Setup_GJJ(3.7.1.9).exe",
+        "archiveEntryEncoding": "gb18030",
+        "installerSha256": "aeb1f279c904550128f118b41f7f3c14881e10e3fd5c31ae44d0cb3a9666351b",
+        "automatic": true,
+        "installerKind": "inno",
+        "installDirectory": "%PROGRAMFILES(X86)%\\SZCA\\SZCA Certificate Management Tool",
+        "installArgs": [
+          "/SP-",
+          "/VERYSILENT",
+          "/SUPPRESSMSGBOXES",
+          "/NORESTART",
+          "/RESTARTEXITCODE=3010"
+        ],
+        "uninstallArgs": [
+          "/VERYSILENT",
+          "/SUPPRESSMSGBOXES",
+          "/NORESTART"
+        ],
+        "detectFile": "%PROGRAMFILES(X86)%\\SZCA\\SZCA Certificate Management Tool\\SZCAMonitor.exe",
+        "uninstallFile": "%PROGRAMFILES(X86)%\\SZCA\\SZCA Certificate Management Tool\\unins000.exe",
+        "cleanupDirs": [
+          "%PROGRAMFILES(X86)%\\SZCA\\SZCA Certificate Management Tool",
+          "%LOCALAPPDATA%\\SZCA Certificate Management Tool"
+        ],
+        "cleanupRegistry": [
+          "HKCU:\\Software\\SZCA\\SZCA Certificate Management Tool",
+          "HKLM:\\Software\\SZCA\\SZCA Certificate Management Tool",
+          "HKLM:\\Software\\WOW6432Node\\SZCA\\SZCA Certificate Management Tool"
+        ],
+        "wizard": {
+          "enabled": true,
+          "windowTitles": [
+            "CA数字证书",
+            "CA证书应用环境",
+            "证书应用环境",
+            "深圳CA",
+            "NETCA",
+            "安装",
+            "卸载",
+            "提示",
+            "确认"
+          ],
+          "timeoutSeconds": 1800,
+          "ignoreProcessNames": [
+            "SZCAMonitor.exe",
+            "SZCACertService.exe",
+            "UpdateClient.exe",
+            "SZCA_UpdateCert.exe",
+            "NetcaWebSocketServer.exe",
+            "NetcaWebSocketImp.exe",
+            "gdca_client_https_service.exe"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "dongguan-gjj-compat",
+    "name": "东莞公积金CA（兼容模式）",
+    "region": "广东 · 东莞",
+    "system": "住房公积金网上办事大厅",
+    "notes": "RPA向导安装：显示USBKey与NETCA安装窗口，自动点击下一步、接受许可、安装和完成，选择稍后重启；接口服务独立部署，不安装或启动SZCAMonitor。",
+    "installNotice": "请保存工作并拔出USBKey。安装窗口将显示并自动确认；管理员授权仍需手动确认。不会启动桌面助手。USBKey与NETCA可能被其他业务共用，未知向导步骤将暂停，完成后请插入USBKey验证公积金登录。",
+    "packages": [
+      {
+        "type": "exe",
+        "url": "https://wb.dggjj.dg.gov.cn/gjjwt/loginDownloadDocumentList",
+        "automatic": false,
+        "installerKind": "inno",
+        "installArgs": [
+          "/NORESTART",
+          "/RESTARTEXITCODE=3010"
+        ],
+        "uninstallArgs": [
+          "/VERYSILENT",
+          "/SUPPRESSMSGBOXES",
+          "/NORESTART"
+        ],
+        "cleanupRegistry": [],
+        "wizard": {
+          "enabled": true,
+          "windowTitles": [
+            "深圳CA",
+            "数字证书",
+            "NETCA",
+            "安装",
+            "卸载",
+            "提示",
+            "确认"
+          ],
+          "timeoutSeconds": 1800,
+          "ignoreProcessNames": [
+            "NetcaWebSocketServer.exe",
+            "NetcaWebSocketImp.exe"
+          ]
+        },
+        "id": "dg-compat-usb",
+        "name": "深圳CA USBKey驱动3.8.0.7",
+        "sha256": "e02c22c4c15c96c8e2044cc47fcd41afc2e269854ab608c93ea736144e10970e",
+        "bundledInstaller": "dongguan-compat/usbkey.exe",
+        "installDirectory": "%PROGRAMFILES(X86)%\\SZCA\\SZCA USBKey Drivers",
+        "detectFile": "%PROGRAMFILES(X86)%\\SZCA\\SZCA USBKey Drivers\\unins000.exe",
+        "uninstallFile": "%PROGRAMFILES(X86)%\\SZCA\\SZCA USBKey Drivers\\unins000.exe",
+        "cleanupDirs": [
+          "%PROGRAMFILES(X86)%\\SZCA\\SZCA USBKey Drivers"
+        ]
+      },
+      {
+        "type": "exe",
+        "url": "https://wb.dggjj.dg.gov.cn/gjjwt/loginDownloadDocumentList",
+        "automatic": false,
+        "installerKind": "inno",
+        "installArgs": [
+          "/NORESTART",
+          "/RESTARTEXITCODE=3010"
+        ],
+        "uninstallArgs": [
+          "/VERYSILENT",
+          "/SUPPRESSMSGBOXES",
+          "/NORESTART"
+        ],
+        "cleanupRegistry": [],
+        "wizard": {
+          "enabled": true,
+          "windowTitles": [
+            "深圳CA",
+            "数字证书",
+            "NETCA",
+            "安装",
+            "卸载",
+            "提示",
+            "确认"
+          ],
+          "timeoutSeconds": 1800,
+          "ignoreProcessNames": [
+            "NetcaWebSocketServer.exe",
+            "NetcaWebSocketImp.exe"
+          ]
+        },
+        "id": "dg-compat-netca",
+        "name": "NETCA接口组件",
+        "sha256": "897970d3d3e6f031bd3dd0cfec2d8a2a269483eb1db80250a6024bd62414aa2d",
+        "bundledInstaller": "dongguan-compat/netca.exe",
+        "installDirectory": "%PROGRAMFILES(X86)%\\NETCA",
+        "detectFile": "%PROGRAMFILES(X86)%\\NETCA\\unins000.exe",
+        "uninstallFile": "%PROGRAMFILES(X86)%\\NETCA\\unins000.exe",
+        "cleanupDirs": [
+          "%PROGRAMFILES(X86)%\\NETCA"
+        ],
+        "vendorOnlyCleanup": true
+      },
+      {
+        "id": "dg-compat-api",
+        "name": "东莞CA接口服务（不含桌面助手）",
+        "type": "bundle",
+        "url": "https://wb.dggjj.dg.gov.cn/gjjwt/loginDownloadDocumentList",
+        "automatic": true,
+        "installArgs": [],
+        "uninstallArgs": [],
+        "sha256": "cc2522692bee825b076c0a706de7dc520f6a32a957041f7e77337a8c92ae153d",
+        "bundledInstaller": "dongguan-compat/api.zip",
+        "installDirectory": "%LOCALAPPDATA%\\RpaDongguanCaApi",
+        "detectFile": "%LOCALAPPDATA%\\RpaDongguanCaApi\\SZCACertService.exe",
+        "uninstallFile": "",
+        "cleanupDirs": [
+          "%LOCALAPPDATA%\\RpaDongguanCaApi"
+        ],
+        "cleanupRegistry": []
+      }
+    ]
+  }
+]

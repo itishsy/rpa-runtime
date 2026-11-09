@@ -1,0 +1,346 @@
+[
+  {
+    "id": "qingdao-gjj",
+    "region": "山东 · 青岛",
+    "system": "住房公积金网上服务",
+    "name": "公积金证书助手",
+    "notes": "官方SDCA.zip；自动确认安装、卸载向导，自动选择稍后重启。管理员授权仍需手动确认；未知向导步骤将暂停。",
+    "packages": [
+      {
+        "id": "sdcadca",
+        "name": "公积金证书助手",
+        "type": "exe",
+        "url": "https://wt.qdgjj.com:1081/files/SDCA.zip",
+        "sha256": "71e336ce7aa22912698456c2377c47d96b6d96fccdc1b53a33a7fe0a05336a07",
+        "automatic": false,
+        "installArgs": [],
+        "uninstallArgs": [],
+        "detectFile": "%APPDATA%\\SDCADCA\\uninst.exe",
+        "uninstallFile": "%APPDATA%\\SDCADCA\\uninst.exe",
+        "cleanupDirs": [
+          "%APPDATA%\\SDCADCA"
+        ],
+        "cleanupRegistry": [],
+        "archiveEntry": "SDCA/程序类/公积金证书助手客户端安装包20210430.exe",
+        "installerSha256": "ceb832dca929c2576083d3ad65f6e2996e0480e87f0a69221d3a9b750f6daa46",
+        "wizard": {
+          "enabled": true,
+          "windowTitles": [
+            "公积金证书助手",
+            "安装",
+            "卸载",
+            "提示",
+            "确认"
+          ],
+          "timeoutSeconds": 900,
+          "ignoreProcessNames": [
+            "SDCADCA.exe",
+            "SDCAWebServer.exe",
+            "SDCACRWebServer.exe"
+          ]
+        }
+      }
+    ],
+    "installNotice": "请先关闭使用CA的浏览器，避免SDCASecurityClient.dll被占用。若上次失败的安装向导仍打开，请先关闭后重试。"
+  },
+  {
+    "id": "suzhou-gjj",
+    "region": "江苏 · 苏州",
+    "system": "住房公积金单位网上业务大厅",
+    "name": "苏州CA助手",
+    "notes": "官方苏州CA助手 1.0.2026.0126；优先静默安装和卸载，向导自动确认兜底，禁止自动重启。助手包含多种USBKey驱动，其他使用苏州CA的业务也可能共用此程序。",
+    "installNotice": "请先关闭所有浏览器，并拔出CA USBKey。安装完成后再插入USBKey。",
+    "packages": [
+      {
+        "id": "szclient",
+        "name": "苏州CA助手",
+        "type": "exe",
+        "url": "https://dw.gjj.suzhou.gov.cn/corpor/template/login/ish01/file/ca_drive.zip",
+        "sha256": "b70294af2e07f28640f50eb369f53c35665eaa9c730dd8431ccda2c85f5137c0",
+        "archiveEntry": "SZClient1.0.2026.0126.exe",
+        "installerSha256": "a63ca461135be35d20b04ecc64717c0868956335b064b2c9c08a7d87942d82f0",
+        "automatic": true,
+        "installerKind": "inno",
+        "installDirectory": "%PROGRAMFILES(X86)%\\SZGXCA\\SZClient",
+        "installArgs": [
+          "/SP-",
+          "/VERYSILENT",
+          "/SUPPRESSMSGBOXES",
+          "/NORESTART",
+          "/RESTARTEXITCODE=3010"
+        ],
+        "uninstallArgs": [
+          "/VERYSILENT",
+          "/SUPPRESSMSGBOXES",
+          "/NORESTART"
+        ],
+        "uninstallKey": "{93B593D3-B61D-4AB4-BF7F-BB6BD040DAAA}_is1",
+        "detectFile": "%PROGRAMFILES(X86)%\\SZGXCA\\SZClient\\SZClient.exe",
+        "uninstallFile": "%PROGRAMFILES(X86)%\\SZGXCA\\SZClient\\unins000.exe",
+        "cleanupDirs": [
+          "%PROGRAMFILES(X86)%\\SZGXCA\\SZClient",
+          "%APPDATA%\\SZGXCA"
+        ],
+        "cleanupRegistry": [
+          "HKCU:\\Software\\SZGXCA\\App",
+          "HKLM:\\Software\\SZGXCA\\App",
+          "HKLM:\\Software\\WOW6432Node\\SZGXCA\\App"
+        ],
+        "wizard": {
+          "enabled": true,
+          "windowTitles": [
+            "苏州CA助手",
+            "苏州CA",
+            "安装",
+            "卸载",
+            "提示",
+            "确认"
+          ],
+          "timeoutSeconds": 900,
+          "ignoreProcessNames": [
+            "SZClient.exe",
+            "ClientServer.exe",
+            "gxSer.exe",
+            "Update.exe"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "tianjin-gjj-sb",
+    "region": "天津",
+    "system": "住房公积金系统、社会保险系统",
+    "name": "天津CA证书助手",
+    "notes": "官方天津CA证书助手3.3.0.0，公积金、社保共用；优先静默安装卸载，向导自动确认兜底，禁止自动重启。需.NET Framework 4.5或更高版本。",
+    "installNotice": "请保存网页内容，关闭使用天津CA的浏览器并拔出USBKey。官方安装/卸载程序会关闭IE及天津CA助手，也可能处理旧版天津CA。公积金、社保共用本组件，卸载将同时影响两者。",
+    "packages": [
+      {
+        "id": "xca-client",
+        "name": "天津CA证书助手3.3.0.0",
+        "type": "exe",
+        "url": "https://www.tjzhca.com/Home/DownLoad?Id=2512",
+        "sha256": "dbc6baad90ed6ca9d3a3a94bfdd5226a801fab2f35cc0e61dc6e7925670e7016",
+        "automatic": true,
+        "installerKind": "inno",
+        "installDirectory": "%PROGRAMFILES(X86)%\\ZHCA\\XCAClient2",
+        "minDotNetRelease": 378389,
+        "installArgs": [
+          "/SP-",
+          "/VERYSILENT",
+          "/SUPPRESSMSGBOXES",
+          "/NORESTART",
+          "/RESTARTEXITCODE=3010"
+        ],
+        "uninstallArgs": [
+          "/VERYSILENT",
+          "/SUPPRESSMSGBOXES",
+          "/NORESTART"
+        ],
+        "uninstallKey": "{8BBF2C06-32E7-49EA-B8BB-CB7E6CABC492}_is1",
+        "detectFile": "%PROGRAMFILES(X86)%\\ZHCA\\XCAClient2\\XCAClient.exe",
+        "uninstallFile": "%PROGRAMFILES(X86)%\\ZHCA\\XCAClient2\\unins000.exe",
+        "cleanupDirs": [
+          "%PROGRAMFILES(X86)%\\ZHCA\\XCAClient2",
+          "%APPDATA%\\ZHCA\\tmp",
+          "%APPDATA%\\ZHCA\\logs",
+          "%APPDATA%\\ZHCA\\images"
+        ],
+        "cleanupRegistry": [
+          "HKCU:\\Software\\ZHCA\\XCAClient",
+          "HKLM:\\Software\\ZHCA\\XCAClient",
+          "HKLM:\\Software\\WOW6432Node\\ZHCA\\XCAClient"
+        ],
+        "wizard": {
+          "enabled": true,
+          "windowTitles": [
+            "天津CA证书助手",
+            "天津CA",
+            "安装",
+            "卸载",
+            "提示",
+            "确认"
+          ],
+          "timeoutSeconds": 900,
+          "ignoreProcessNames": [
+            "XCAClient.exe",
+            "XCARepair.exe",
+            "XCAUpdate.exe",
+            "XSignService.exe"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "dongguan-gjj-rpa",
+    "region": "广东 · 东莞",
+    "system": "住房公积金网上办事大厅",
+    "name": "东莞公积金CA驱动",
+    "notes": "RPA向导安装/卸载：显示USBKey和NETCA窗口，自动确认下一步、安装、卸载和完成，选择稍后重启。接口服务独立部署，不运行SZCAMonitor。",
+    "installNotice": "请保存工作并拔出USBKey。安装/卸载向导将自动确认，未知步骤暂停；管理员授权需手动确认。USBKey和NETCA可能供其他业务共用，NETCA共用文件仅交由官方卸载器处理。不会安装或启动曾触发蓝屏的桌面助手。",
+    "packages": [
+      {
+        "type": "exe",
+        "url": "https://wb.dggjj.dg.gov.cn/gjjwt/loginDownloadDocumentList",
+        "automatic": false,
+        "installerKind": "inno",
+        "installArgs": [
+          "/NORESTART",
+          "/RESTARTEXITCODE=3010"
+        ],
+        "uninstallArgs": [
+          "/NORESTART"
+        ],
+        "cleanupRegistry": [],
+        "wizard": {
+          "enabled": true,
+          "windowTitles": [
+            "深圳CA",
+            "数字证书",
+            "NETCA",
+            "安装",
+            "卸载",
+            "提示",
+            "确认"
+          ],
+          "timeoutSeconds": 1800,
+          "ignoreProcessNames": [
+            "NetcaWebSocketServer.exe",
+            "NetcaWebSocketImp.exe"
+          ]
+        },
+        "id": "dg-compat-usb",
+        "name": "深圳CA USBKey驱动3.8.0.7",
+        "sha256": "e02c22c4c15c96c8e2044cc47fcd41afc2e269854ab608c93ea736144e10970e",
+        "bundledInstaller": "dongguan-compat/usbkey.exe",
+        "installDirectory": "%PROGRAMFILES(X86)%\\SZCA\\SZCA USBKey Drivers",
+        "detectFile": "%PROGRAMFILES(X86)%\\SZCA\\SZCA USBKey Drivers\\unins000.exe",
+        "uninstallFile": "%PROGRAMFILES(X86)%\\SZCA\\SZCA USBKey Drivers\\unins000.exe",
+        "cleanupDirs": [
+          "%PROGRAMFILES(X86)%\\SZCA\\SZCA USBKey Drivers"
+        ]
+      },
+      {
+        "type": "exe",
+        "url": "https://wb.dggjj.dg.gov.cn/gjjwt/loginDownloadDocumentList",
+        "automatic": false,
+        "installerKind": "inno",
+        "installArgs": [
+          "/NORESTART",
+          "/RESTARTEXITCODE=3010"
+        ],
+        "uninstallArgs": [
+          "/NORESTART"
+        ],
+        "cleanupRegistry": [],
+        "wizard": {
+          "enabled": true,
+          "windowTitles": [
+            "深圳CA",
+            "数字证书",
+            "NETCA",
+            "安装",
+            "卸载",
+            "提示",
+            "确认"
+          ],
+          "timeoutSeconds": 1800,
+          "ignoreProcessNames": [
+            "NetcaWebSocketServer.exe",
+            "NetcaWebSocketImp.exe"
+          ]
+        },
+        "id": "dg-compat-netca",
+        "name": "NETCA接口组件",
+        "sha256": "897970d3d3e6f031bd3dd0cfec2d8a2a269483eb1db80250a6024bd62414aa2d",
+        "bundledInstaller": "dongguan-compat/netca.exe",
+        "installDirectory": "%PROGRAMFILES(X86)%\\NETCA",
+        "detectFile": "%PROGRAMFILES(X86)%\\NETCA\\unins000.exe",
+        "uninstallFile": "%PROGRAMFILES(X86)%\\NETCA\\unins000.exe",
+        "cleanupDirs": [
+          "%PROGRAMFILES(X86)%\\NETCA"
+        ],
+        "vendorOnlyCleanup": true
+      },
+      {
+        "id": "dg-compat-api",
+        "name": "东莞CA接口服务（不含桌面助手）",
+        "type": "bundle",
+        "url": "https://wb.dggjj.dg.gov.cn/gjjwt/loginDownloadDocumentList",
+        "automatic": true,
+        "installArgs": [],
+        "uninstallArgs": [],
+        "sha256": "cc2522692bee825b076c0a706de7dc520f6a32a957041f7e77337a8c92ae153d",
+        "bundledInstaller": "dongguan-compat/api.zip",
+        "installDirectory": "%LOCALAPPDATA%\\RpaDongguanCaApi",
+        "detectFile": "%LOCALAPPDATA%\\RpaDongguanCaApi\\SZCACertService.exe",
+        "uninstallFile": "",
+        "cleanupDirs": [
+          "%LOCALAPPDATA%\\RpaDongguanCaApi"
+        ],
+        "cleanupRegistry": []
+      }
+    ]
+  },
+  {
+    "id": "chengdu-gjj",
+    "region": "四川 · 成都",
+    "system": "住房公积金系统",
+    "name": "四川CA证书助手",
+    "notes": "官方证书助手1.3.8.806；Qt命令行静默安装、卸载，向导自动确认兜底。禁止自动重启；未知提示暂停处理。",
+    "installNotice": "请保存工作、关闭使用四川CA的浏览器并拔出USBKey。证书助手可供其他四川CA业务共用，卸载会影响这些业务；管理员授权仍需确认。",
+    "packages": [
+      {
+        "id": "sccp",
+        "name": "四川CA证书助手1.3.8.806",
+        "type": "exe",
+        "url": "https://cdn.scca.com.cn/Files/sccpInstaller.zip",
+        "sha256": "317e30fc6160517fb20bc887321945f499653dfbbcd59255938c2ce7505bc791",
+        "archiveEntry": "sccpInstaller.exe",
+        "installerSha256": "5c584d2ada6a5166bd4e3c75cc45f37d0345f38acb78c09330b58ede8c8e9eeb",
+        "automatic": true,
+        "installerKind": "qt-ifw",
+        "installDirectory": "%PROGRAMFILES(X86)%\\scca\\sccp",
+        "installArgs": [
+          "--accept-licenses",
+          "--confirm-command",
+          "--reject-messages",
+          "install"
+        ],
+        "uninstallArgs": [
+          "--confirm-command",
+          "--reject-messages",
+          "purge"
+        ],
+        "detectFile": "%PROGRAMFILES(X86)%\\scca\\sccp\\uninstaller.exe",
+        "uninstallFile": "%PROGRAMFILES(X86)%\\scca\\sccp\\uninstaller.exe",
+        "cleanupDirs": [
+          "%PROGRAMFILES(X86)%\\scca\\sccp",
+          "%LOCALAPPDATA%\\sccp"
+        ],
+        "cleanupRegistry": [],
+        "wizard": {
+          "enabled": true,
+          "windowTitles": [
+            "证书助手",
+            "四川CA",
+            "安装",
+            "卸载",
+            "提示",
+            "确认"
+          ],
+          "timeoutSeconds": 1800,
+          "ignoreProcessNames": [
+            "sccp.exe",
+            "sccpDeamon.exe",
+            "sccmPlugin.exe",
+            "sccmServiceUI.exe",
+            "sccpWeb.exe",
+            "scct.exe"
+          ]
+        }
+      }
+    ]
+  }
+]

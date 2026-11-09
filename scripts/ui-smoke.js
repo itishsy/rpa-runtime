@@ -1,0 +1,248 @@
+'use strict';
+
+const { _electron: electron } = require('playwright');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const http = require('node:http');
+const { once } = require('node:events');
+const assert = require('node:assert/strict');
+
+async function main() {
+  const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'rpa-runtime-ui-'));
+  const userData = path.join(temporary, 'user'); const workPath = path.join(temporary, 'work');
+  const errors = [];
+  let runtimeAlive = true;
+  let runtimeStatus = 0;
+  const serviceRequests = [], platformRequests = [];
+  const server = http.createServer((req, res) => {
+    serviceRequests.push({ url: req.url, authorization: req.headers.authorization });
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url.startsWith('/api/oauth/token')) {
+      const username = new URL(req.url, 'http://localhost').searchParams.get('username');
+      return res.end(JSON.stringify({ access_token: `ui-service-token-${username}` }));
+    }
+    if (req.url.startsWith('/api/oauth/check_token')) return res.end(JSON.stringify({ active: true, exp: Math.floor(Date.now() / 1000) + 3600 }));
+    if (req.url.startsWith('/api/robot/client/check')) return res.end(JSON.stringify({ code: 200, data: 1 }));
+    if (req.url.startsWith('/api/robot/client/heartbeat')) return res.end(JSON.stringify({ code: 200, data: '0' }));
+    res.statusCode = 404; res.end(JSON.stringify({ code: 404, message: '未发布组件' }));
+  });
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  const port = server.address().port;
+  const platformServer = http.createServer((req, res) => {
+    platformRequests.push(req.url);
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url.startsWith('/api/oauth/token')) {
+      const username = new URL(req.url, 'http://localhost').searchParams.get('username');
+      return res.end(JSON.stringify({ access_token: `ui-platform-token-${username}`, expires_in: 3600, custId: username, custName: `${username} 客户` }));
+    }
+    if (req.url.startsWith('/api/oauth/check_token')) return res.end(JSON.stringify({ active: true, exp: Math.floor(Date.now() / 1000) + 3600 }));
+    res.statusCode = 404; res.end('{}');
+  });
+  platformServer.listen(0, '127.0.0.1'); await once(platformServer, 'listening');
+  const platformUrl = `http://127.0.0.1:${platformServer.address().port}/api`;
+  const robotServer = http.createServer((_req, res) => { if (!runtimeAlive) res.statusCode = 503; res.end(String(runtimeStatus)); });
+  robotServer.listen(0, '127.0.0.1'); await once(robotServer, 'listening');
+  await fs.mkdir(userData, { recursive: true }); await fs.mkdir(path.join(workPath, 'bin'), { recursive: true });
+  await fs.writeFile(path.join(userData, 'settings.json'), JSON.stringify({ server: `http://127.0.0.1:${port}/api`, workPath, machineCode: 'RPA-TEST-001', port: robotServer.address().port, autoStart: false, launchAtLogin: false, autoUpdate: false }));
+  for (const file of ['startup.bat', 'rpa-robot-0.0.1.jar', 'bin/java.exe']) await fs.writeFile(path.join(workPath, file), '');
+  await fs.writeFile(path.join(workPath, 'startup.bat'), '@echo off\r\nexit /b 0\r\n');
+  let application;
+  try {
+    const environment = { ...process.env }; delete environment.ELECTRON_RUN_AS_NODE;
+    const packaged = process.argv.includes('--packaged');
+    const executablePath = packaged ? path.resolve(process.env.RPA_RUNTIME_PACKAGED_EXE || 'dist/win-unpacked/rpa-runtime.exe') : require('electron');
+    application = await electron.launch({ executablePath, args: [...(packaged ? [] : [path.resolve(__dirname, '..')]), '--ui-test', `--runtime-user-data=${userData}`], env: environment, timeout: 30000 });
+    const window = await application.firstWindow();
+    window.on('pageerror', error => errors.push(error.message));
+    await window.waitForSelector('#robot-hero');
+    await window.waitForFunction(() => document.querySelector('.app-brand-icon')?.naturalWidth > 0);
+    assert.equal(await window.title(), 'RPA Runtime');
+    assert.equal(await window.evaluate(() => typeof window.require), 'undefined');
+    assert.equal(await window.locator('[data-page]').count(), 6);
+    await window.click('[data-page="ca"]');
+    await window.waitForFunction(() => document.querySelector('#ca-table').textContent.includes('未安装'));
+    assert.equal(await window.locator('#ca-table tr').count(), 5);
+    const chengdu = await window.locator('[data-ca-id="chengdu-gjj"]').innerText();
+    assert.ok(chengdu.includes('成都') && chengdu.includes('静默安装') && chengdu.includes('卸载'));
+    assert.equal(await window.locator('[data-ca-id="dongguan-gjj"]').count(), 0);
+    assert.equal(await window.locator('[data-ca-id="dongguan-gjj-compat"]').count(), 0);
+    const dongguan = await window.locator('[data-ca-id="dongguan-gjj-rpa"]').innerText();
+    assert.ok(dongguan.includes('东莞') && dongguan.includes('向导自动确认') && dongguan.includes('卸载'));
+    assert.equal(await window.locator('[data-ca-id="dongguan-gjj-rpa"] [data-action="ca-install"]').isEnabled(), true);
+    runtimeAlive = false;
+    const prepared = await window.evaluate(async () => {try { await window.runtime.caOperate('dongguan-gjj-rpa','install');return 'unexpected'; } catch(error) {return error.message;} });
+    runtimeAlive = true;
+    assert.match(prepared, /界面验证不会安装驱动/);
+    const tianjin = await window.locator('[data-ca-id="tianjin-gjj-sb"]').innerText();
+    assert.ok(tianjin.includes('公积金') && tianjin.includes('社会保险') && tianjin.includes('静默安装'));
+    assert.ok((await window.locator('[data-ca-id="suzhou-gjj"]').innerText()).includes('苏州'));
+    assert.ok((await window.locator('[data-ca-id="suzhou-gjj"]').innerText()).includes('静默安装'));
+    await window.click('[data-ca-id="suzhou-gjj"] [data-action="ca-install"]');
+    await window.waitForFunction(() => document.querySelector('#confirm-dialog').open);
+    assert.ok((await window.locator('#confirm-message').innerText()).includes('拔出CA USBKey'));
+    await window.click('#confirm-dialog [value="cancel"]');
+    assert.ok((await window.locator('#ca-table').innerText()).includes('青岛'));
+    assert.ok((await window.locator('#ca-table').innerText()).includes('向导自动确认'));
+    assert.equal((await window.evaluate(() => window.runtime.state())).caDrivers[0].automatic, true);
+    assert.equal(await window.locator('[data-ca-id="qingdao-gjj"] [data-action="ca-install"]').isEnabled(), true);
+    assert.equal(await window.locator('[data-ca-id="qingdao-gjj"] [data-action="ca-uninstall"]').isDisabled(), true);
+    await window.click('[data-ca-id="qingdao-gjj"] [data-action="ca-install"]');
+    await window.waitForFunction(() => document.querySelector('#confirm-dialog').open);
+    await window.click('#confirm-dialog [value="cancel"]');
+    await fs.mkdir(path.resolve('artifacts'), { recursive: true });
+    await window.screenshot({ path: path.resolve('artifacts/ca-drivers.png') });
+    await window.click('[data-page="settings"]');
+    await window.fill('[name="machineCode"]', 'RPA-TEST-EDIT');
+    await window.click('#save-settings');
+    await window.waitForFunction(() => [...document.querySelectorAll('.toast')].some(node => node.textContent === '设置已保存'));
+    assert.equal(JSON.parse(await fs.readFile(path.join(userData, 'settings.json'), 'utf8')).machineCode, 'RPA-TEST-EDIT');
+    runtimeAlive = false;
+    await window.click('[data-action="service-login"]');
+    await window.fill('#login-form [name="username"]', 'management'); await window.fill('#login-form [name="password"]', 'management-password');
+    await window.click('#login-submit');
+    await window.waitForFunction(() => !document.querySelector('#login-dialog').open);
+    assert.equal((await window.evaluate(() => window.runtime.state())).serviceAuthenticated, true);
+    await window.click('[data-settings-tab="backends"]');
+    assert.equal(await window.locator('[data-page="platforms"]').count(), 0);
+    await window.click('.heading-actions [data-action="add-platform"]');
+    assert.equal(await window.locator('#platform-form [name="url"]').inputValue(), 'https://rpa.seebon.com/api');
+    await window.selectOption('#platform-form [name="deploymentType"]', 'standalone');
+    assert.equal(await window.locator('#platform-form [name="url"]').inputValue(), '');
+    assert.equal(await window.locator('#platform-form [name="url"]').evaluate(node => node.validity.valueMissing), true);
+    await window.fill('#platform-form [name="name"]', '生产业务平台');
+    await window.fill('#platform-form [name="url"]', platformUrl);
+    await window.fill('#platform-form [name="username"]', 'tester');
+    await window.fill('#platform-form [name="password"]', 'test-password');
+    await window.click('#platform-save'); await window.waitForFunction(() => !document.querySelector('#platform-dialog').open);
+    const first = (await window.evaluate(() => window.runtime.state())).platforms[0];
+    await window.click('[data-page="overview"]');
+    assert.equal(await window.locator('.hero-actions button').count(), 3);
+    assert.equal(await window.locator('[data-action="start"]').count(), 1);
+    await window.click('.account-button');
+    await window.selectOption('#backend-switch-form [name="backendId"]', first.id);
+    await window.click('#backend-switch-submit');
+    await window.waitForFunction(() => state.currentPlatform?.username === 'tester' && !state.busy);
+    runtimeAlive = true;
+    await window.click('[data-action="refresh-platforms"]');
+    await window.waitForFunction(() => document.querySelector('#hero-title').textContent === '机器人已就绪');
+    assert.equal(await window.locator('.account-button [data-field="account"]').innerText(), 'tester');
+    await window.click('[data-page="overview"]');
+    await window.waitForFunction(() => document.querySelector('#hero-title').textContent === '机器人已就绪');
+    // The local fixture already responds on the runtime port, so no OS process is launched.
+    const rendererState = await window.evaluate(() => window.runtime.state());
+    assert.equal(rendererState.status, 'Runnable'); assert.equal(rendererState.installed, true);
+    assert.equal(await window.locator('.hero-actions [data-action="start"]').isDisabled(), true);
+    assert.equal(await window.locator('.hero-actions [data-action="stop"]').isEnabled(), true);
+    assert.equal(await window.locator('.hero-actions [data-action="restart"]').isEnabled(), true);
+    await window.click('[data-page="settings"]'); await window.click('[data-settings-tab="backends"]');
+    await window.click('.heading-actions [data-action="add-platform"]');
+    await window.selectOption('#platform-form [name="deploymentType"]', 'standalone');
+    await window.fill('#platform-form [name="name"]', '备用生产平台');
+    await window.fill('#platform-form [name="url"]', platformUrl);
+    await window.fill('#platform-form [name="username"]', 'backup-user');
+    await window.fill('#platform-form [name="password"]', 'backup-private-password');
+    await window.click('#platform-save');
+    await window.waitForFunction(() => !document.querySelector('#platform-dialog').open);
+    assert.equal(await window.locator('#platform-table tr').count(), 2);
+    const beforeSwitch = await window.evaluate(() => window.runtime.state());
+    const target = beforeSwitch.platforms.find(item => item.username === 'backup-user');
+    assert.equal(target.status, '已登录'); assert.equal(beforeSwitch.currentPlatform.username, 'tester');
+    await window.click(`[data-platform-id="${target.id}"] [data-action="edit-platform"]`);
+    assert.equal(await window.locator('#platform-form [name="deploymentType"]').inputValue(), 'standalone');
+    assert.equal(await window.locator('#platform-form [name="url"]').inputValue(), platformUrl);
+    assert.equal(await window.locator('#platform-form [name="password"]').inputValue(), '');
+    assert.equal(await window.locator('#platform-form [name="password"]').getAttribute('placeholder'), '已保存，留空不修改');
+    await window.click('#platform-dialog [data-action="close-platform"]');
+    runtimeAlive = false;
+    await window.click('[data-page="overview"]');
+    await window.click('.account-button');
+    await window.selectOption('#backend-switch-form [name="backendId"]', target.id);
+    await window.click('#backend-switch-submit');
+    await window.waitForFunction(() => !document.querySelector('#backend-switch-dialog').open);
+    await window.waitForFunction(() => state.currentPlatform?.username === 'backup-user' && !state.busy);
+    runtimeAlive = true;
+    await window.click('[data-action="refresh-platforms"]');
+    await window.waitForFunction(() => document.querySelector('#hero-title').textContent === '机器人已就绪');
+    await window.waitForFunction(() => document.querySelector('.account-button [data-field="account"]').textContent === 'backup-user');
+    assert.equal(await window.locator('.account-button [data-field="account"]').innerText(), 'backup-user');
+    const credentialsFile = await fs.readFile(path.join(userData, 'platform-accounts.json'), 'utf8');
+    assert.ok(!credentialsFile.includes('backup-private-password')); assert.ok(!credentialsFile.includes('ui-platform-token-'));
+    const switched = await window.evaluate(() => window.runtime.state());
+    assert.ok(!JSON.stringify(switched).includes('ui-platform-token-')); assert.ok(!JSON.stringify(switched).includes('ui-service-token-'));
+    assert.equal(switched.platforms.filter(item => item.current).length, 1);
+    assert.equal(switched.currentPlatform.id, target.id);
+    assert.equal(switched.settings.server, `http://127.0.0.1:${port}/api`);
+    assert.equal(switched.executorServer, platformUrl);
+    const properties = await fs.readFile(path.join(workPath, 'application.properties'), 'utf8');
+    assert.ok(properties.includes(`rpa.server=${platformUrl}`)); assert.ok(properties.includes('rpa.token=ui-platform-token-backup-user'));
+    assert.ok(!properties.includes('ui-service-token-'));
+    runtimeStatus = 1; await window.click('[data-action="refresh-platforms"]');
+    await window.waitForFunction(() => document.querySelector('#hero-title').textContent === '正在执行任务');
+    await window.click('.account-button');
+    assert.equal(await window.locator('#backend-switch-submit').isDisabled(), true);
+    await window.click('[data-action="close-backend-switch"]');
+    assert.equal(await window.locator('.hero-actions [data-action="start"]').isDisabled(), true);
+    assert.equal(await window.locator('.hero-actions [data-action="restart"]').isDisabled(), true);
+    runtimeStatus = 0; await window.click('[data-action="refresh-platforms"]');
+    await window.waitForFunction(() => document.querySelector('#hero-title').textContent === '机器人已就绪');
+    await window.click('[data-page="settings"]');
+    await window.click('[data-settings-tab="general"]');
+    assert.equal(await window.locator('[name="server"]').inputValue(), `http://127.0.0.1:${port}/api`);
+    await window.click('[data-action="service-logout"]');
+    await window.waitForFunction(() => !state.serviceAuthenticated && !state.busy);
+    const disconnected = await window.evaluate(() => window.runtime.state());
+    assert.equal(disconnected.authenticated, true); assert.equal(disconnected.status, 'Runnable');
+    await window.click('[data-action="service-login"]');
+    await window.fill('#login-form [name="username"]', 'management'); await window.fill('#login-form [name="password"]', 'management-password');
+    await window.click('#login-submit'); await window.waitForFunction(() => !document.querySelector('#login-dialog').open);
+    await window.click('[data-page="components"]');
+    assert.equal(await window.locator('#component-table tr').count(), 12);
+    await window.click('[data-page="tools"]');
+    assert.ok(!(await window.locator('main').innerText()).includes('设备变更'));
+    assert.ok(!(await window.locator('main').innerText()).includes('绑定'));
+    await window.click('[data-action="clearDriver"]');
+    await window.waitForFunction(() => document.querySelector('#confirm-dialog').open);
+    await window.click('#confirm-dialog [value="cancel"]');
+    assert.equal(await window.locator('#confirm-dialog').evaluate(node => node.open), false);
+    await window.click('[data-page="logs"]');
+    await window.fill('#log-search', '登录');
+    assert.ok((await window.locator('#log-console').innerText()).includes('登录成功'));
+    await window.click('[data-action="pause-logs"]');
+    assert.equal(await window.locator('#log-mode').innerText(), '已暂停');
+    await window.click('[data-page="overview"]');
+    await window.locator('#toasts').evaluate(node => node.replaceChildren());
+    const footer = await window.locator('.statusbar').boundingBox();
+    assert.ok(footer.y + footer.height <= (await window.evaluate(() => innerHeight)) + 1);
+    await fs.mkdir(path.resolve('artifacts'), { recursive: true });
+    await window.screenshot({ path: path.resolve('artifacts/overview.png') });
+    await window.click('[data-page="components"]'); await window.screenshot({ path: path.resolve('artifacts/components.png') });
+    await window.click('[data-page="settings"]'); await window.click('[data-settings-tab="general"]'); await window.screenshot({ path: path.resolve('artifacts/settings.png') });
+    await window.click('[data-page="settings"]'); await window.click('[data-settings-tab="backends"]'); await window.screenshot({ path: path.resolve('artifacts/rpa-backends.png') });
+    assert.ok(serviceRequests.every(call => !String(call.authorization).includes('ui-platform-token-')));
+    assert.ok(platformRequests.every(url => url.startsWith('/api/oauth/')));
+    assert.deepEqual(errors, []);
+    console.log('Electron 界面验证通过：管理服务与执行器平台独立、凭据隔离、多账号切换、运行状态与更新入口。');
+  } catch (error) {
+    const window = application?.windows()[0];
+    if (window) {
+      const diagnostic = await window.evaluate(async () => ({
+        accountText: document.querySelector('.account-button [data-field="account"]')?.textContent,
+        frontendAccount: typeof state !== 'undefined' ? state.currentPlatform?.username : null,
+        backendAccount: (await window.runtime.state()).currentPlatform?.username,
+        recentEvents: (await window.runtime.state()).logs.slice(-5).map(item => item.message),
+        pageErrors: document.querySelector('#page-error')?.textContent
+      })).catch(() => null);
+      console.error('UI diagnostic:', JSON.stringify({ errors, diagnostic }));
+    }
+    throw error;
+  } finally {
+    runtimeAlive = false;
+    if (application) await application.close();
+    await new Promise(resolve => { server.closeAllConnections(); server.close(resolve); });
+    await new Promise(resolve => { platformServer.closeAllConnections(); platformServer.close(resolve); });
+    await new Promise(resolve => { robotServer.closeAllConnections(); robotServer.close(resolve); });
+    await fs.rm(temporary, { recursive: true, force: true });
+  }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -1,0 +1,107 @@
+[
+  {
+    "type": "exe",
+    "url": "https://wb.dggjj.dg.gov.cn/gjjwt/loginDownloadDocumentList",
+    "automatic": false,
+    "installerKind": "inno",
+    "installArgs": [
+      "/NORESTART",
+      "/RESTARTEXITCODE=3010"
+    ],
+    "uninstallArgs": [
+      "/VERYSILENT",
+      "/SUPPRESSMSGBOXES",
+      "/NORESTART"
+    ],
+    "cleanupRegistry": [],
+    "wizard": {
+      "enabled": true,
+      "windowTitles": [
+        "深圳CA",
+        "数字证书",
+        "NETCA",
+        "安装",
+        "卸载",
+        "提示",
+        "确认"
+      ],
+      "timeoutSeconds": 1800,
+      "ignoreProcessNames": [
+        "NetcaWebSocketServer.exe",
+        "NetcaWebSocketImp.exe"
+      ]
+    },
+    "id": "dg-compat-usb",
+    "name": "深圳CA USBKey驱动3.8.0.7",
+    "sha256": "e02c22c4c15c96c8e2044cc47fcd41afc2e269854ab608c93ea736144e10970e",
+    "bundledInstaller": "dongguan-compat/usbkey.exe",
+    "installDirectory": "%PROGRAMFILES(X86)%\\SZCA\\SZCA USBKey Drivers",
+    "detectFile": "%PROGRAMFILES(X86)%\\SZCA\\SZCA USBKey Drivers\\unins000.exe",
+    "uninstallFile": "%PROGRAMFILES(X86)%\\SZCA\\SZCA USBKey Drivers\\unins000.exe",
+    "cleanupDirs": [
+      "%PROGRAMFILES(X86)%\\SZCA\\SZCA USBKey Drivers"
+    ]
+  },
+  {
+    "type": "exe",
+    "url": "https://wb.dggjj.dg.gov.cn/gjjwt/loginDownloadDocumentList",
+    "automatic": false,
+    "installerKind": "inno",
+    "installArgs": [
+      "/NORESTART",
+      "/RESTARTEXITCODE=3010"
+    ],
+    "uninstallArgs": [
+      "/VERYSILENT",
+      "/SUPPRESSMSGBOXES",
+      "/NORESTART"
+    ],
+    "cleanupRegistry": [],
+    "wizard": {
+      "enabled": true,
+      "windowTitles": [
+        "深圳CA",
+        "数字证书",
+        "NETCA",
+        "安装",
+        "卸载",
+        "提示",
+        "确认"
+      ],
+      "timeoutSeconds": 1800,
+      "ignoreProcessNames": [
+        "NetcaWebSocketServer.exe",
+        "NetcaWebSocketImp.exe"
+      ]
+    },
+    "id": "dg-compat-netca",
+    "name": "NETCA接口组件",
+    "sha256": "897970d3d3e6f031bd3dd0cfec2d8a2a269483eb1db80250a6024bd62414aa2d",
+    "bundledInstaller": "dongguan-compat/netca.exe",
+    "installDirectory": "%PROGRAMFILES(X86)%\\NETCA",
+    "detectFile": "%PROGRAMFILES(X86)%\\NETCA\\unins000.exe",
+    "uninstallFile": "%PROGRAMFILES(X86)%\\NETCA\\unins000.exe",
+    "cleanupDirs": [
+      "%PROGRAMFILES(X86)%\\NETCA"
+    ],
+    "vendorOnlyCleanup": true
+  },
+  {
+    "id": "dg-compat-api",
+    "name": "东莞CA接口服务（不含桌面助手）",
+    "type": "bundle",
+    "url": "https://wb.dggjj.dg.gov.cn/gjjwt/loginDownloadDocumentList",
+    "automatic": true,
+    "installArgs": [],
+    "uninstallArgs": [],
+    "sha256": "cc2522692bee825b076c0a706de7dc520f6a32a957041f7e77337a8c92ae153d",
+    "bundledInstaller": "dongguan-compat/api.zip",
+    "installDirectory": "%LOCALAPPDATA%\\RpaDongguanCaApi",
+    "detectFile": "%LOCALAPPDATA%\\RpaDongguanCaApi\\SZCACertService.exe",
+    "uninstallFile": "",
+    "cleanupDirs": [
+      "%LOCALAPPDATA%\\RpaDongguanCaApi"
+    ],
+    "cleanupRegistry": []
+  }
+]

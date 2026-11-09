@@ -1,0 +1,63 @@
+{
+  "name": "rpa-runtime",
+  "productName": "RPA Runtime",
+  "version": "1.2.19",
+  "description": "RPA Runtime — 机器人部署、运行监控与设备运维",
+  "private": true,
+  "main": "electron/main.js",
+  "author": "Seebon",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "postinstall": "install-electron",
+    "start": "electron .",
+    "dev": "electron .",
+    "test": "node --test test/*.test.js",
+    "check": "node scripts/check.js",
+    "test:ui": "node scripts/ui-smoke.js",
+    "test:packaged": "node scripts/ui-smoke.js --packaged",
+    "test:windows": "node scripts/windows-smoke.js",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder --win nsis --x64",
+    "test:ca-wizard": "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File scripts/ca-wizard-smoke.ps1"
+  },
+  "build": {
+    "appId": "com.seebon.rpa.runtime",
+    "productName": "RPA Runtime",
+    "executableName": "rpa-runtime",
+    "artifactName": "rpa-runtime-${version}-setup.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**",
+      "src/**",
+      "renderer/**",
+      "assets/**",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": "nsis",
+      "icon": "assets/app.ico",
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "runAfterFinish": true
+    }
+  },
+  "dependencies": {
+    "adm-zip": "0.6.1"
+  },
+  "devDependencies": {
+    "electron": "45.2.1",
+    "electron-builder": "26.18.0",
+    "playwright": "1.64.1"
+  }
+}

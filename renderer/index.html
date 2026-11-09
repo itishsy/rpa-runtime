@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>RPA Runtime</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand"><img class="brand-mark app-brand-icon" src="../assets/app.png" alt=""><div>RPA Runtime<small>RPA RUNTIME</small></div></div>
+    <div class="nav-label">工作空间</div>
+    <nav aria-label="主导航">
+      <button class="nav-item active" data-page="overview"><span data-icon="dashboard"></span>运行概览</button>
+      <button class="nav-item" data-page="components"><span data-icon="package"></span>安装与更新<span class="nav-count" id="update-count" hidden>0</span></button>
+      <button class="nav-item" data-page="ca"><span data-icon="shield"></span>CA驱动管理</button>
+      <button class="nav-item" data-page="tools"><span data-icon="tool"></span>运维工具</button>
+      <button class="nav-item" data-page="logs"><span data-icon="terminal"></span>运行日志</button>
+      <button class="nav-item" data-page="settings"><span data-icon="settings"></span>设置</button>
+    </nav>
+    <div class="sidebar-bottom"><div class="local-device"><span data-icon="monitor"></span><div>本机执行节点<small data-field="machine-short">尚未配置机器码</small></div></div><div class="sidebar-version"><span>桌面客户端</span><span data-field="app-version">v1.0.0</span></div></div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar"><div class="breadcrumb">工作空间<span>/</span><strong id="breadcrumb">运行概览</strong></div><div class="top-actions"><span class="connection-pill" id="connection"><i></i><span>等待连接</span></span><button class="account-button" data-action="account"><span class="avatar" data-icon="user"></span><span data-field="account">登录账号</span><span data-icon="chevron"></span></button></div></header>
+    <main id="content" tabindex="-1"><div class="boot">正在加载本机运行环境…</div></main>
+    <footer class="statusbar"><span><i id="footer-dot" class="dot"></i><span id="footer-state">准备就绪</span></span><span>本机服务 <code data-field="endpoint">127.0.0.1:9090</code><span class="footer-divider">|</span><span data-field="interval">每 10 秒检查状态</span></span></footer>
+  </div>
+  <dialog id="login-dialog" class="modal">
+    <form id="login-form"><div class="modal-heading"><span class="icon-tile" data-icon="shield"></span><button type="button" class="icon-button" data-action="close-login" aria-label="关闭登录窗口">×</button></div><h2>客户端服务端登录</h2><p class="muted">用于版本检测、安装升级与客户端心跳。执行器业务账号请在设置中的RPA云后台服务中配置。</p><label>账号<input name="username" autocomplete="username" placeholder="请输入服务端账号" required></label><label>密码<input name="password" type="password" autocomplete="current-password" placeholder="请输入密码" required></label><p id="login-error" class="inline-error" role="alert"></p><div class="modal-footer"><button type="button" class="button" data-action="login-settings">连接设置</button><button type="submit" class="button primary" id="login-submit">登录并认证</button></div></form>
+  </dialog>
+  <dialog id="platform-dialog" class="modal platform-modal">
+    <form id="platform-form">
+      <div class="modal-heading"><span class="icon-tile" data-icon="globe"></span><button type="button" class="icon-button" data-action="close-platform" aria-label="关闭服务编辑">×</button></div>
+      <h2 id="platform-dialog-title">添加RPA云后台服务</h2><p class="muted">保存后自动登录，账号凭据由 Windows 加密保存。</p>
+      <input type="hidden" name="platformId">
+      <label>服务名称<input name="name" placeholder="例如：生产RPA云后台服务" maxlength="100" required></label>
+      <label>服务方式<select name="deploymentType" required><option value="saas">SaaS</option><option value="standalone">独立部署</option></select></label>
+      <label>服务地址<input name="url" type="url" placeholder="https://example.com/api" required></label>
+      <label>登录账号<input name="username" autocomplete="off" maxlength="200" required></label>
+      <label>密码<input name="password" type="password" autocomplete="new-password" placeholder="请输入登录密码"></label>
+      <label class="checkbox platform-clear-password" id="platform-clear-label" hidden><input type="checkbox" name="clearPassword">清除已保存密码</label>
+      <p id="platform-form-error" class="inline-error" role="alert"></p>
+      <div class="modal-footer"><button type="button" class="button" data-action="close-platform">取消</button><button type="submit" class="button primary" id="platform-save">保存并登录</button></div>
+    </form>
+  </dialog>
+  <dialog id="backend-switch-dialog" class="modal">
+    <form id="backend-switch-form">
+      <div class="modal-heading"><span class="icon-tile" data-icon="globe"></span><button type="button" class="icon-button" data-action="close-backend-switch" aria-label="关闭切换窗口">×</button></div>
+      <h2>切换RPA云后台服务</h2><p class="muted">选择已配置的服务账号。切换会停止当前机器人，并使用所选账号重新启动。</p>
+      <label>RPA云后台服务<select name="backendId" required></select></label>
+      <p class="backend-switch-detail muted" id="backend-switch-detail"></p>
+      <p class="inline-error" id="backend-switch-error" role="alert"></p>
+      <div class="modal-footer"><button type="button" class="button" data-action="close-backend-switch">取消</button><button type="submit" class="button primary" id="backend-switch-submit">切换并运行</button></div>
+      <div class="switch-empty" id="backend-switch-empty" hidden>尚未配置RPA云后台服务。<button type="button" class="button link" data-action="manage-backends">前往设置配置</button></div>
+    </form>
+  </dialog>
+  <dialog id="confirm-dialog" class="modal small"><form method="dialog"><h2 id="confirm-title">确认操作</h2><p id="confirm-message" class="muted"></p><div class="modal-footer"><button class="button" value="cancel">取消</button><button class="button danger" value="confirm" id="confirm-submit">确认</button></div></form></dialog>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <script src="ca-view.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
