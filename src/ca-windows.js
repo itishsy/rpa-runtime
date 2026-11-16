@@ -5,7 +5,7 @@ const os = require('node:os');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { psQuote } = require('./windows');
-const { assertCaSafe, compatProfile } = require('./ca-safety');
+const { assertCaSafe, compatProfile, vendorProfile } = require('./ca-safety');
 const execute = promisify(execFile);
 const encoded = text => Buffer.from(text, 'utf16le').toString('base64');
 const expand = text => String(text || '').replace(/%([^%]+)%/g, (_, key) => { const entry = Object.entries(process.env).find(([name]) => name.toLowerCase() === key.toLowerCase()); if (!entry) throw new Error(`未找到Windows目录 ${key}`); return entry[1]; });
@@ -38,6 +38,26 @@ function Get-Product([string]$product) {
   }
   return $false
 }
+function Assert-GdcaVersion($plan) {
+  foreach($root in @('HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall','HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall')) {
+    if($currentUserRoot -and $root.StartsWith('HKCU:')){$root=$root -replace '^HKCU:',$currentUserRoot}
+    $key=$root+'\\'+$plan.uninstallKey
+    if((Test-Path -LiteralPath $key) -and (Get-ItemProperty -LiteralPath $key).DisplayVersion -ne $plan.expectedDisplayVersion) {
+      throw '检测到其他版本的 GDCA 数字证书客户端，已停止操作'
+    }
+  }
+}
+function Test-HuizhouCaInstalled($plan) {
+  $registered=Get-Product $plan.uninstallKey
+  $uninstaller=Assert-PlainPath $plan.uninstallFile
+  if(!$registered -and !(Test-Path -LiteralPath $uninstaller)){return $false}
+  $marker=Assert-PlainPath $plan.detectFile
+  if(!(Test-Path -LiteralPath $marker -PathType Leaf) -or (Get-CaSha256 $marker) -ne $plan.detectSha256) {
+    throw '检测到其他版本的深圳CA或安装文件不完整，无法确认属于惠州公积金驱动'
+  }
+  if(!(Test-Path -LiteralPath $uninstaller -PathType Leaf)){throw '惠州公积金CA卸载程序缺失'}
+  return $true
+}
 function Stop-OwnedProcesses($roots) {
   foreach($proc in @(Get-CimInstance Win32_Process)) {
     if(!$proc.ExecutablePath){continue}
@@ -63,11 +83,22 @@ class CaWindows {
     return stdout.replace(/^\uFEFF/, '').trim();
   }
   plan(p) {
-    return { ...p, installDirectory: expand(p.installDirectory), detectFile: expand(p.detectFile), uninstallFile: expand(p.uninstallFile), cleanupDirs: p.cleanupDirs.map(expand) };
+    const fixedVendor = vendorProfile(p);
+    return { ...p, installDirectory: expand(p.installDirectory), detectFile: expand(p.detectFile), uninstallFile: expand(p.uninstallFile), cleanupDirs: p.cleanupDirs.map(expand), ...(fixedVendor ? {
+      verificationFiles: (fixedVendor.verificationFiles || []).map(expand),
+      verificationRegistry: fixedVendor.verificationRegistry || [],
+      verificationDirs: (fixedVendor.verificationDirs || []).map(expand),
+      verificationUninstallKeys: fixedVendor.verificationUninstallKeys || [],
+      ...(fixedVendor.gdcaWizard ? { expectedDisplayVersion: fixedVendor.expectedDisplayVersion, wizard: { ...p.wizard, gdcaWizard: true } } : {}),
+      ...(fixedVendor.detectSha256 ? { detectSha256: fixedVendor.detectSha256, wizard: { ...p.wizard, confirmSzcaPrerequisites: true } } : {})
+    } : {}) };
   }
   async inspect(p) {
     const plan = this.plan(p);
-    const script = `$p=ConvertFrom-Json ${psQuote(JSON.stringify(plan))}; $installed=(Get-Product $p.productCode); if($p.uninstallKey -and (Get-Product $p.uninstallKey)){$installed=$true}; if($p.detectFile -and (Test-Path -LiteralPath $p.detectFile)){$installed=$true}; $residue=$false; foreach($folder in $p.cleanupDirs){if(Test-Path -LiteralPath $folder){$residue=$true}}; foreach($key in $p.cleanupRegistry){if(Test-Path -LiteralPath $key){$residue=$true}}; @{installed=[bool]$installed;residue=[bool]$residue}|ConvertTo-Json -Compress`;
+    const detect = plan.detectSha256
+      ? '$installed=Test-HuizhouCaInstalled $p;'
+      : '$installed=(Get-Product $p.productCode); if($p.uninstallKey -and (Get-Product $p.uninstallKey)){$installed=$true}; if($p.detectFile -and (Test-Path -LiteralPath $p.detectFile)){$installed=$true};';
+    const script = `$p=ConvertFrom-Json ${psQuote(JSON.stringify(plan))}; ${plan.expectedDisplayVersion ? 'Assert-GdcaVersion $p;' : ''} ${detect} $residue=$false; foreach($folder in @($p.cleanupDirs)+@($p.verificationDirs)|Where-Object {$_}){if(Test-Path -LiteralPath $folder){$residue=$true}}; foreach($file in $p.verificationFiles){if(Test-Path -LiteralPath $file){$residue=$true}}; foreach($key in @($p.cleanupRegistry)+@($p.verificationRegistry)|Where-Object {$_}){if(Test-Path -LiteralPath $key){$residue=$true}}; @{installed=[bool]$installed;residue=[bool]$residue}|ConvertTo-Json -Compress`;
     const result = JSON.parse(await this.powershell(script));
     if (p.type === 'bundle' && result.installed) result.installed = (await this.powershell(compatSource + '\nGet-DongguanApiHealth (ConvertFrom-Json ' + psQuote(JSON.stringify(plan)) + ')')) === 'True';
     return result;
@@ -90,7 +121,7 @@ class CaWindows {
     finally { await fs.rm(temporary, { recursive: true, force: true }); }
   }
   async execute(p, action, installer) {
-    assertCaSafe(p);
+    assertCaSafe(p, action);
     const plan = this.plan(p);
     if (p.type === 'bundle') {
       if (!compatProfile(p)) throw new Error('未知兼容接口配置');
@@ -106,11 +137,18 @@ class CaWindows {
     if (p.installerKind === 'inno' && !args.some(arg => /^\/norestart$/i.test(arg))) args.push('/NORESTART');
     const quote = value => '"' + String(value).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/g, '$1$1') + '"';
     const argumentsText = args.map(quote).join(' ');
-    const setupGuard = "Add-Type -TypeDefinition @'\n" + nativeGuard + "\n'@;\n[CaNoReboot]::Initialize(); if(![CaNoReboot]::ExitWindowsBlocked()){throw '无法建立禁止重启保护，未启动安装程序'};\n";
+    const useGdcaImages = plan.wizard?.gdcaWizard && action === 'install';
+    const gdcaSource = useGdcaImages ? require('node:fs').readFileSync(path.join(__dirname, 'ca-gdca-wizard.cs'), 'utf8') : '';
+    const setupGuard = "Add-Type -TypeDefinition @'\n" + nativeGuard + '\n' + gdcaSource + "\n'@" +
+      (useGdcaImages ? ' -ReferencedAssemblies System.Drawing; $gdcaButtons=ConvertFrom-Json ' + psQuote(JSON.stringify(require('./ca-gdca-buttons.json'))) : '') +
+      ";\n[CaNoReboot]::Initialize(); if(![CaNoReboot]::ExitWindowsBlocked()){throw '无法建立禁止重启保护，未启动安装程序'};\n";
     const invoke = p.wizard?.enabled
       ? wizardSource + '\nInvoke-CaWizardLoop $child $plan.wizard ' + psQuote(action)
       : '$child.WaitForExit(); @{code=[int]$child.ExitCode;rebootBlocked=[CaNoReboot]::ExitWindowsBlocked()}';
-    const script = '$plan=ConvertFrom-Json ' + psQuote(JSON.stringify(plan)) + '; $roots=@($plan.cleanupDirs|ForEach-Object{Assert-PlainPath $_}); ' + (action === 'uninstall' ? 'Stop-OwnedProcesses $roots; ' : 'Assert-CaPrerequisites $plan; ') + '$target=Assert-PlainPath ' + psQuote(file) + '; ' + (action === 'install' ? "if((Get-CaSha256 $target) -ne " + psQuote(p.installerSha256 || p.sha256) + "){throw '安装前文件校验失败'}; " : '') + setupGuard + '$start=[Diagnostics.ProcessStartInfo]::new(); $start.FileName=$target; $start.Arguments=' + psQuote(argumentsText) + '; $start.WorkingDirectory=[IO.Path]::GetDirectoryName($target); $start.UseShellExecute=$false; $start.CreateNoWindow=' + (p.automatic && (!p.wizard?.enabled || p.installerKind === 'qt-ifw') ? '$true' : '$false') + '; $child=[Diagnostics.Process]::Start($start);\n' + invoke;
+    const verifyHuizhou = !plan.detectSha256 ? '' : action === 'uninstall'
+      ? "if(!(Test-HuizhouCaInstalled $plan)){throw '未找到已核实的惠州公积金CA卸载程序'}; "
+      : "if(Test-HuizhouCaInstalled $plan){throw '惠州公积金CA已安装，请刷新状态'}; ";
+    const script = '$plan=ConvertFrom-Json ' + psQuote(JSON.stringify(plan)) + '; $roots=@($plan.cleanupDirs|ForEach-Object{Assert-PlainPath $_}); ' + verifyHuizhou + (plan.expectedDisplayVersion ? 'Assert-GdcaVersion $plan; ' : '') + (action === 'uninstall' ? 'Stop-OwnedProcesses $roots; ' : 'Assert-CaPrerequisites $plan; ') + '$target=Assert-PlainPath ' + psQuote(file) + '; ' + (action === 'install' ? "if((Get-CaSha256 $target) -ne " + psQuote(p.installerSha256 || p.sha256) + "){throw '安装前文件校验失败'}; " : '') + setupGuard + '$start=[Diagnostics.ProcessStartInfo]::new(); $start.FileName=$target; $start.Arguments=' + psQuote(argumentsText) + '; $start.WorkingDirectory=[IO.Path]::GetDirectoryName($target); $start.UseShellExecute=$false; $start.CreateNoWindow=' + (p.automatic && (!p.wizard?.enabled || p.installerKind === 'qt-ifw') ? '$true' : '$false') + '; $child=[Diagnostics.Process]::Start($start);\n' + invoke;
     return this.admin(script);
   }
   async installCompatBundle(plan, installer) {

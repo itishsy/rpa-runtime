@@ -1,15 +1,16 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, nativeImage, safeStorage, net } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, nativeImage, safeStorage, net, clipboard } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const { RuntimeApp } = require('../src/runtime-app');
 const { safePath } = require('../src/files');
+const { readLog, selectLogFile } = require('../src/log-view');
 const { updateScript } = require('../src/self-update');
 const { downloadAnonymous } = require('../src/ca-manager');
-const { assertCaSafe } = require('../src/ca-safety');
+const { assertCaSafe, isPinnedCaHttpSource } = require('../src/ca-safety');
 
 const uiTest = process.argv.includes('--ui-test');
 app.setName('rpa-runtime');
@@ -59,14 +60,21 @@ async function requestQuit() {
 function registerIpc() {
   const routes = {
     state: () => service.snapshot(),
-    ...Object.fromEntries(['login', 'logout', 'logoutService', 'saveSettings', 'install', 'control', 'checkUpdates', 'applyUpdates', 'installClient', 'mountUsb', 'uploadFile', 'maintenance', 'savePlatforms', 'removePlatform', 'loginPlatform', 'switchPlatform', 'refreshPlatformStatus', 'refreshCa', 'caOperate'].map(method => [method, (...args) => service[method](...args)])),
+    readDebugToken: () => service.readDebugToken(),
+    copyDebugToken: async () => {
+      const token = await service.readDebugToken();
+      if (!token) throw new Error('请先生成调试令牌');
+      clipboard.writeText(token);
+    },
+    ...Object.fromEntries(['login', 'logout', 'logoutService', 'saveSettings', 'generateDebugCode', 'install', 'control', 'checkUpdates', 'applyUpdates', 'installClient', 'mountUsb', 'uploadFile', 'maintenance', 'savePlatforms', 'removePlatform', 'loginPlatform', 'switchPlatform', 'refreshPlatformStatus', 'refreshCa', 'caOperate'].map(method => [method, (...args) => service[method](...args)])),
     openCaDownload: async (id, packageId) => {
       const record = service.ca.records.find(item => item.id === id);
       const driverPackage = record?.packages.find(item => item.id === packageId);
-      if (driverPackage) assertCaSafe(driverPackage);
+      if (driverPackage) assertCaSafe(driverPackage, 'install');
       const source = driverPackage?.url;
       if (!source) throw new Error('该驱动使用内置安装包');
-      const url = new URL(source); if (url.protocol !== 'https:') throw new Error('下载地址必须是HTTPS');
+      const url = new URL(source);
+      if (url.protocol !== 'https:' && !isPinnedCaHttpSource(url, driverPackage.sha256)) throw new Error('下载地址必须是HTTPS');
       await shell.openExternal(url.href);
     },
     importCaCatalog: async () => {
@@ -88,10 +96,16 @@ function registerIpc() {
       await fs.mkdir(directory, { recursive: true });
       const error = await shell.openPath(directory); if (error) throw new Error(error);
     },
-    exportLogs: async () => {
-      const file = await safePath(service.config.settings.workPath, 'logs/runtime.log');
-      const result = await dialog.showSaveDialog(window, { defaultPath: `rpa-runtime-${new Date().toISOString().slice(0, 10)}.log`, filters: [{ name: '日志文件', extensions: ['log'] }] });
-      if (!result.canceled) { await service.logger.queue; await fs.copyFile(file, result.filePath); return result.filePath; }
+    readLogs: async source => {
+      if (source === 'runtime') await service.logger.queue;
+      return readLog(service.config.settings.workPath, source);
+    },
+    exportLogs: async (source = 'runtime', filename) => {
+      if (source === 'runtime') await service.logger.queue;
+      const selected = await selectLogFile(service.config.settings.workPath, source, filename);
+      if (!selected) throw new Error('当前日志文件为空或已轮转，请刷新后重试');
+      const result = await dialog.showSaveDialog(window, { defaultPath: selected.name, filters: [{ name: '日志文件', extensions: ['log'] }] });
+      if (!result.canceled) { await fs.copyFile(selected.file, result.filePath); return result.filePath; }
       return null;
     },
     window: action => { if (action === 'hide') window.hide(); else if (action === 'quit') requestQuit(); else throw new Error('不支持的窗口操作'); }
@@ -109,7 +123,7 @@ else {
   app.on('before-quit', event => { if (!quitting) { event.preventDefault(); requestQuit(); } });
   app.whenReady().then(async () => {
     const desktop = {
-      downloadCa: (url, target, options) => downloadAnonymous(url, target, { ...options, fetchImpl: net.fetch.bind(net) }),
+      downloadCa: (url, target, options) => downloadAnonymous(url, target, { ...options, fetchImpl: net.fetch.bind(net), fallbackFetchImpl: globalThis.fetch }),
       setLoginItem: async enabled => {
         if (uiTest) return;
         if (!app.isPackaged) { if (enabled) return; return; }

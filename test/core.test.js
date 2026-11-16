@@ -82,6 +82,29 @@ test('仅识别工作目录内的机器人、浏览器及其子进程', async t 
   assert.deepEqual(list.map(item => item.ProcessId), [100, 101]);
 });
 
+test('停止执行器时保留浏览器及驱动，即使它们属于执行器进程树', async t => {
+  const { config } = await fixture(t);
+  const windows = new Windows(config);
+  const root = config.settings.workPath;
+  windows.launchPid = 100;
+  windows.inventory = async () => [
+    { ProcessId: 100, Name: 'cmd.exe', CommandLine: `cmd /c "${root}\\startup.bat"` },
+    { ProcessId: 101, ParentProcessId: 100, Name: 'java.exe', ExecutablePath: `${root}\\bin\\java.exe`, CommandLine: 'java -jar rpa-robot-0.0.1.jar' },
+    { ProcessId: 102, ParentProcessId: 101, Name: 'chromedriver.exe' },
+    { ProcessId: 103, ParentProcessId: 102, Name: 'chrome.exe', ExecutablePath: `${root}\\browser\\chrome.exe` },
+    { ProcessId: 104, ParentProcessId: 101, Name: 'msedge.exe' },
+    { ProcessId: 105, Name: 'firefox.exe', CommandLine: `firefox -profile "${root}\\profile"` },
+    { ProcessId: 106, Name: 'java.exe', ExecutablePath: `${root}\\bin\\java.exe`, CommandLine: 'java -jar other.jar' }
+  ];
+  let killed;
+  windows.kill = async (pids, options) => { killed = { pids, options }; };
+  await windows.stop();
+  assert.deepEqual(killed, { pids: [100, 101], options: { executorOnly: true } });
+  assert.equal(windows.launchPid, null);
+  await windows.clearBrowsers();
+  assert.deepEqual(killed.pids, [102, 103, 105]);
+});
+
 test('清理保留新文件与 robot.log、跳过链接，每天归档一次', async t => {
   const { config } = await fixture(t); const root = config.settings.workPath;
   for (const dir of ['logs', 'cache/webDriver', 'file', 'upgrade']) await fs.mkdir(path.join(root, dir), { recursive: true });
@@ -103,7 +126,7 @@ test('日志脱敏且快照不写入密码查询参数', async t => {
 });
 
 test('调试配置持续关闭自动拉取任务，恢复生产后重新开启且保留其他配置', async t=>{
- const {config}=await fixture(t);await config.setProperties({custom:'keep'});await config.save({executionMode:'debug'});await config.syncRuntime();assert.equal(config.get('developer.auto.task'),'off');assert.equal(config.get('developer.auto.sync'),'off');
+ const {config}=await fixture(t);await config.setProperties({custom:'keep'});await config.save({executionMode:'debug'});await config.syncRuntime();assert.equal(config.get('rpa.execution-mode'),'debug');assert.equal(config.get('developer.auto.task'),'off');assert.equal(config.get('developer.auto.sync'),'off');
  await config.save({autoUpdate:false});await config.syncRuntime();assert.equal(config.get('developer.auto.task'),'off');assert.equal(config.get('custom'),'keep');
- await config.save({executionMode:'production'});await config.syncRuntime();assert.equal(config.get('developer.auto.task'),'on');
+ await config.save({executionMode:'production'});await config.syncRuntime();assert.equal(config.get('rpa.execution-mode'),'production');assert.equal(config.get('developer.auto.task'),'on');
 })

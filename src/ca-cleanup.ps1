@@ -25,8 +25,8 @@ function Get-CaRegistryPath([string]$key) {
 function Get-CaInventory($plan) {
     $items=@()
     foreach($root in @($plan.cleanupDirs)+@($plan.verificationDirs)|Where-Object {$_}) {if(Test-Path -LiteralPath $root -ErrorAction Stop){$items+=@{kind='目录';item=$root}}}
-    foreach($key in $plan.cleanupRegistry) {if(Test-Path -LiteralPath (Get-CaRegistryPath $key) -ErrorAction Stop){$items+=@{kind='注册表';item=$key}}}
-    foreach($file in @($plan.detectFile,$plan.uninstallFile)|Select-Object -Unique) {if($file -and (Test-Path -LiteralPath $file -ErrorAction Stop)){$items+=@{kind='程序文件';item=$file}}}
+    foreach($key in @($plan.cleanupRegistry)+@($plan.verificationRegistry)|Where-Object {$_}) {if(Test-Path -LiteralPath (Get-CaRegistryPath $key) -ErrorAction Stop){$items+=@{kind='注册表';item=$key}}}
+    foreach($file in @($plan.detectFile,$plan.uninstallFile)+@($plan.verificationFiles)|Select-Object -Unique) {if($file -and (Test-Path -LiteralPath $file -ErrorAction Stop)){$items+=@{kind='程序文件';item=$file}}}
     foreach($key in @($plan.productCode,$plan.uninstallKey)+@($plan.verificationUninstallKeys)) {if($key -and (Get-Product $key)){$items+=@{kind='产品卸载项';item=$key}}}
     foreach($root in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')) {
         $resolved=Get-CaRegistryPath $root
@@ -42,7 +42,7 @@ function Get-CaInventory($plan) {
         }
     }
     foreach($proc in @(Get-CimInstance Win32_Process -ErrorAction Stop)) {
-        if($proc.ExecutablePath -and (Test-CaOwnedExecutable ('"'+$proc.ExecutablePath+'"') $plan)){$items+=@{kind='进程';item=($proc.Name+' ['+$proc.ProcessId+']')}}
+        if($proc.ExecutablePath -and ((Test-CaOwnedExecutable ('"'+$proc.ExecutablePath+'"') $plan) -or @($plan.verificationFiles) -contains $proc.ExecutablePath)){$items+=@{kind='进程';item=($proc.Name+' ['+$proc.ProcessId+']')}}
         elseif(!$proc.ExecutablePath -and $plan.wizard.ignoreProcessNames -contains $proc.Name){$items+=@{kind='进程归属无法确认';item=$proc.Name}}
     }
     foreach($service in @(Get-CimInstance Win32_Service -ErrorAction Stop)) {

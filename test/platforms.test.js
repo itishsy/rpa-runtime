@@ -119,6 +119,21 @@ test('目标账号登录失败不停止原机器人；平台切换不请求客�
   assert.ok(!remote.requests.some(item => item.url.pathname.endsWith('/robot/client/check')));
 });
 
+test('开发模式切换云账号保留数据库及UKey配置，服务就绪后才完成', async t => {
+  const { service, accounts } = await platformFixture(t);
+  await service.saveSettings({ executionMode: 'development', debugDatabaseUrl: 'jdbc:mysql://db.example:13306/rpa_robot_uat', debugDatabaseUsername: 'dev-user', debugDatabasePassword: 'dev-password', debugMountUkey: true });
+  const { platforms } = await service.savePlatforms(accounts);
+  for (const platform of platforms) {
+    await service.switchPlatform(platform.id);
+    assert.equal(service.runtime.status, 'Runnable');
+    assert.equal(service.config.get('developer.mysql.activated'), 'on');
+    assert.equal(service.config.get('developer.mysql.url'), 'jdbc:mysql://db.example:13306/rpa_robot_uat');
+    assert.equal(service.config.get('developer.mysql.username'), 'dev-user');
+    assert.equal(service.config.get('developer.mysql.password'), 'dev-password');
+    assert.equal(service.config.get('developer.ukey.enabled'), 'true');
+  }
+});
+
 test('停止失败保留原账号；新账号启动失败恢复原配置并重启原机器人', async t => {
   const { service, accounts, local, windows } = await platformFixture(t);
   const { platforms } = await service.savePlatforms(accounts);

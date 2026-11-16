@@ -32,6 +32,41 @@ test('CA清单验证：目录边界、系统证书保护、重复目录、产品
   assert.throws(() => validateCatalog(catalog([pack('one', { archiveEntry: '../evil.exe', installerSha256: hash(payload) })])), /ZIP/);
   assert.throws(() => validateCatalog(catalog([pack('one', { uninstallFile: '%APPDATA%\\Other\\uninst.exe' })])), /专用目录/);
 });
+test('惠州公积金安装暂停，保留卸载入口和固定安装包校验', async t => {
+  const { caSafetyReason, vendorProfile } = require('../src/ca-safety');
+  const { userData } = await fixture(t);
+  const manager = await new CaManager({ userData }).init();
+  const row = manager.list().find(item => item.id === 'huizhou-gjj');
+  const [p] = row.packages;
+  assert.equal(row.automationMode, 'blocked');
+  assert.equal(row.safetyBlock, '');
+  assert.match(row.installBlock, /蓝屏/);
+  assert.ok(vendorProfile(p).detectSha256);
+  assert.deepEqual(p.installArgs, ['/LANG=chs', '/SP-', '/NORESTART', '/RESTARTEXITCODE=3010']);
+  assert.ok(p.uninstallArgs.includes('/VERYSILENT'));
+  assert.equal(p.wizard.enabled, true);
+  assert.throws(() => validateCatalog(catalog([{ ...p, wizard: null }])), /HTTPS/);
+  assert.ok(caSafetyReason({ ...p, installArgs: ['/S'] }));
+  await assert.rejects(manager.operate(row.id, 'install'), /蓝屏/);
+  await assert.rejects(manager.prepare(p), /蓝屏/);
+  await assert.rejects(manager.prepare({ ...p, id: 'renamed', sha256: p.sha256.toUpperCase() }), /蓝屏/);
+  await assert.rejects(manager.adapter.execute(p, 'install'), /蓝屏/);
+  manager.adapter.admin = async () => ({ code: 0 });
+  assert.deepEqual(await manager.adapter.execute(p, 'uninstall'), { code: 0 });
+
+  const target = path.join(userData, 'huizhou.exe');
+  let requests = 0;
+  const fetchImpl = async (url, options) => {
+    requests++;
+    assert.equal(url, p.url);
+    assert.equal(options.credentials, 'omit');
+    return new Response(null, { status: 302, headers: { location: 'http://other.example/driver.exe' } });
+  };
+  await assert.rejects(downloadAnonymous(p.url, target, { sha256: p.sha256, fetchImpl }), /HTTPS/);
+  assert.equal(requests, 1);
+  await assert.rejects(downloadAnonymous(p.url, target, { sha256: hash(payload), fetchImpl }), /HTTPS/);
+  assert.equal(requests, 1);
+});
 test('CA多个组件：全部下载校验后顺序安装，重入跳过已安装，反向卸载并验证清理', async t => {
   const { manager, calls } = await setup(t, [pack('one'), pack('two')]);
   await manager.operate('region-ca', 'install');
@@ -126,11 +161,13 @@ test('CA下载不携带管理服务凭据，并拒绝HTTPS降级重定向', asyn
   await assert.rejects(downloadAnonymous('https://example.com/ca', path.join(directory, 'download'), { onProgress() {} }), /HTTPS/);
   assert.equal(calls.length, 1); assert.equal(calls[0].options.headers, undefined);
 });
-test('机器人仍响应时禁止CA安装，闲置但未停止也禁止', async () => {
-  const context = { runtime: { desired: false, status: 'Closed', async probe() { return 0; } }, run: async (_label, operation) => operation(), ca: { async operate() { throw Error('不应执行'); } } };
-  await assert.rejects(RuntimeApp.prototype.caOperate.call(context, 'region-ca', 'install'), /服务仍在运行/);
-  context.runtime.probe = async () => { throw Error('offline'); }; context.runtime.desired = true;
-  await assert.rejects(RuntimeApp.prototype.caOperate.call(context, 'region-ca', 'install'), /请先停止/);
+test('执行器运行时允许CA安装卸载，不探测或停止执行器', async () => {
+  const calls = [];
+  const context = { runtime: { desired: true, status: 'Running', async probe() { throw Error('不应探测'); }, async stop() { throw Error('不应停止'); } }, run: async (_label, operation) => operation(), ca: { async operate(id, action) { calls.push([id, action]); return { message: 'ok' }; } } };
+  await RuntimeApp.prototype.caOperate.call(context, 'region-ca', 'install');
+  await RuntimeApp.prototype.caOperate.call(context, 'region-ca', 'uninstall');
+  assert.deepEqual(calls, [['region-ca','install'],['region-ca','uninstall']]);
+  assert.equal(context.runtime.status, 'Running'); assert.equal(context.runtime.desired, true);
 });
 
 test('向导配置及禁止重启参数校验，旧青岛配置迁移不覆盖显式设置', async t => {
@@ -160,7 +197,9 @@ test('Windows向导策略：不点击立即重启、重复按钮和含糊的重�
   const { promisify } = require('node:util');
   const result = await promisify(execFile)('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, '../scripts/ca-wizard-smoke.ps1'), '-PolicyOnly'], { windowsHide: true, timeout: 30000 });
   const cases = JSON.parse(result.stdout.replace(/^\uFEFF/, ''));
-  assert.equal(cases.length, 40);
+  assert.equal(cases.length, 43);
+  assert.equal(cases.find(c => c.name === 'huizhou-prerequisites').kind, 'invoke');
+  assert.equal(cases.find(c => c.name === 'huizhou-prerequisites-other-profile').kind, 'wait');
   assert.equal(cases.find(c => c.name === 'dongguan-inno-welcome').kind, 'invoke');
   assert.equal(cases.find(c => c.name === 'uninstall-success-confirm').kind, 'invoke');
   assert.equal(cases.find(c => c.name === 'uninstall-success-confirm-progress').kind, 'invoke');
@@ -334,6 +373,52 @@ test('成都升级补入一次，保留其他地区及自定义名称，主动�
   assert.ok(!restored.records.some(r => r.id === 'chengdu-gjj'));
 });
 
+test('南昌单位CA仅包含海泰和JIT，系统路径例外只允许固定厂商配置', async () => {
+  const rows = JSON.parse(await fs.readFile(path.join(__dirname, '../assets/ca/catalog.json'), 'utf8'));
+  const record = validateCatalog(rows).find(r => r.id === 'nanchang-gjj');
+  assert.equal(record.packages.length, 2);
+  const [haitai, jit] = record.packages;
+  assert.equal(haitai.archiveEntry, '江西CA海泰用户工具.exe'); assert.equal(jit.archiveEntry, 'JITComVCTK_S2.1.13.4.exe');
+  assert.equal(haitai.sha256, '38ce5be890dd2983cca9b4c7e73dc381bc21e6084892f658d90fcb67bb1a496e');
+  assert.equal(haitai.archiveEntryEncoding, 'gb18030'); assert.equal(haitai.automatic, true);
+  assert.equal(jit.automatic, false); assert.equal(jit.wizard.enabled, true);
+  assert.deepEqual(haitai.cleanupDirs, []); assert.ok(haitai.vendorOnlyCleanup && jit.vendorOnlyCleanup);
+  assert.throws(() => validateCatalog(catalog([{ ...haitai, uninstallFile: '%SYSTEMROOT%\\System32\\other.exe' }])) , /固定/);
+  assert.throws(() => validateCatalog(catalog([{ ...haitai, cleanupDirs: ['%PROGRAMFILES%\\Other'] }])) , /固定/);
+  assert.throws(() => validateCatalog(catalog([{ ...haitai, vendorOnlyCleanup: false }])) , /专用目录/);
+  const { assertCaSafe } = require('../src/ca-safety');
+  assert.throws(() => assertCaSafe({ ...haitai, vendorOnlyCleanup: false }), /固定/);
+});
+
+test('南昌升级自动补入一次，保留其他地区，主动移除后不恢复', async t => {
+  const { userData } = await fixture(t);
+  const defaults = JSON.parse(await fs.readFile(path.join(__dirname, '../assets/ca/catalog.json'), 'utf8'));
+  const old = defaults.filter(r => r.id !== 'nanchang-gjj');
+  await fs.writeFile(path.join(userData, 'ca-catalog.json'), JSON.stringify(old));
+  await fs.writeFile(path.join(userData, 'ca-builtins.json'), JSON.stringify(old.map(r => r.id)));
+  const manager = await new CaManager({ userData }).init();
+  assert.equal(manager.list().find(r => r.id === 'nanchang-gjj').automationMode, 'wizard');
+  await manager.save(manager.records.filter(r => r.id !== 'nanchang-gjj'));
+  assert.ok(!(await new CaManager({ userData }).init()).records.some(r => r.id === 'nanchang-gjj'));
+});
+
+test('南昌厂商卸载不递归清理系统文件，复查范围来自固定策略', { skip: process.platform !== 'win32' }, async () => {
+  const { CaWindows } = require('../src/ca-windows'); const adapter = new CaWindows();
+  const p = require('../src/ca-vendor-profiles.json')[0];
+  adapter.powershell = async () => '[]';
+  const [plan] = await adapter.cleanupPlans([p]);
+  assert.equal(plan.verificationFiles.length, 12); assert.equal(plan.verificationRegistry.length, 2);
+  adapter.admin = async script => {
+    const invocation = script.slice(script.lastIndexOf('$plan=ConvertFrom-Json'));
+    assert.ok(invocation.includes('Clear-CaEmptyDirectories'));
+    assert.ok(!invocation.includes('Remove-Item') && !invocation.includes('Clear-CaOwnedIntegration'));
+  };
+  await adapter.cleanup(p);
+  const { execFile } = require('node:child_process'); const { promisify } = require('node:util');
+  const result = await promisify(execFile)('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, '../scripts/ca-vendor-policy.ps1')], { windowsHide: true, timeout: 15000 });
+  assert.match(result.stdout, /ok/);
+});
+
 test('天津公积金与社保共用已校验的Inno包，配置官方路径及禁止重启参数', async () => {
   const records = validateCatalog(JSON.parse(await fs.readFile(path.join(__dirname, '../assets/ca/catalog.json'), 'utf8')));
   const record = records.find(r => r.id === 'tianjin-gjj-sb'); const p = record.packages[0];
@@ -426,7 +511,7 @@ test('历史东莞包保持校验及拦截所需的精确元数据', async () =>
 test('新用户不含东莞两条，旧清单升级移除并持久化，保留其他地区和自定义项', async t => {
   const { userData } = await fixture(t);
   const defaults = JSON.parse(await fs.readFile(path.join(__dirname, '../assets/ca/catalog.json'), 'utf8'));
-  assert.equal(defaults.length, 5); assert.ok(!defaults.some(r => ['dongguan-gjj','dongguan-gjj-compat'].includes(r.id))); assert.equal(defaults.filter(r => r.region.includes('东莞')).length, 1);
+  assert.equal(defaults.length, 8); assert.ok(!defaults.some(r => ['dongguan-gjj','dongguan-gjj-compat'].includes(r.id))); assert.equal(defaults.filter(r => r.region.includes('东莞')).length, 1);
   defaults[0].name = '保留青岛自定义名称';
   const custom = { ...catalog()[0], id: 'custom-region' };
   const old = [...defaults, retiredRecord('dongguan-gjj'), retiredRecord('dongguan-gjj-compat'), custom];
@@ -554,4 +639,16 @@ test('东莞单条RPA安装项升级补入一次，安装卸载均使用可见�
   assert.equal(scripts.length, 4); assert.ok(scripts.every(script => script.includes('Invoke-CaWizardLoop') && script.includes('$start.CreateNoWindow=$false')));
   await manager.save(old);
   assert.ok(!(await new CaManager({ userData }).init()).records.some(r => r.id === record.id));
+});
+
+ test('南昌海泰旧配置补入内嵌WinRAR向导，重启后保留', async t => {
+ const {userData}=await fixture(t);
+ const rows=JSON.parse(await fs.readFile(path.join(__dirname,'../assets/ca/catalog.json'),'utf8'));
+ const p=rows.find(r=>r.id==='nanchang-gjj').packages[0];
+ p.wizard.windowTitles=p.wizard.windowTitles.filter(x=>x!=='WinRAR self-extracting archive');
+ await fs.writeFile(path.join(userData,'ca-catalog.json'),JSON.stringify(rows));
+ const manager=await new CaManager({userData}).init();
+ assert.ok(manager.records.find(r=>r.id==='nanchang-gjj').packages[0].wizard.windowTitles.includes('WinRAR self-extracting archive'));
+ const saved=JSON.parse(await fs.readFile(path.join(userData,'ca-catalog.json'),'utf8'));
+ assert.ok(saved.find(r=>r.id==='nanchang-gjj').packages[0].wizard.windowTitles.includes('WinRAR self-extracting archive'));
 });

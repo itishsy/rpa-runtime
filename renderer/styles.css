@@ -31,3 +31,25 @@
 .ca-table .platform-actions { flex-wrap:wrap; }
 .ca-table .ca-sub { max-width:100%; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
 .ca-table .ca-download,.ca-table .ca-download .button { max-width:100%; }
+
+#content:has(> .logs-card) { display: flex; flex-direction: column; overflow: hidden; }
+#content:has(> .logs-card) > .page-heading { flex-shrink: 0; }
+.logs-card { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.logs-card > :not(.log-console) { flex-shrink: 0; }
+.log-sources { display: flex; gap: 20px; padding: 0 18px; border-bottom: 1px solid var(--line); }
+.log-sources button { padding: 12px 2px; background: none; color: #58677d; border-bottom: 2px solid transparent; font-weight: 600; }
+.log-sources button:hover { color: var(--blue); }
+.log-sources button[aria-pressed="true"] { color: var(--blue); border-bottom-color: var(--blue); }
+.logs-card .log-console { flex: 1; min-height: 0; height: auto; overscroll-behavior: contain; font-size: 12px; line-height: 1.65; }
+.logs-card .log-line { grid-template-columns: 151px 46px minmax(0, 1fr); gap: 10px; padding: 2px 0; }
+.logs-card .log-line time { color: #9bb0cb; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.logs-card .log-line .level { font-size: 11px; }
+.logs-card .log-console .empty { color: #a6b7cf; }
+.logs-card .log-footer { color: #64738b; gap: 12px; }
+.settings-layout.single-column { grid-template-columns: minmax(0, 1fr); }
+.client-service-settings { margin-bottom: 18px; padding: 13px 18px; }
+.client-service-settings summary { cursor: pointer; font-weight: 600; }
+.client-service-settings form { margin-top: 14px; }
+.client-service-settings .form-actions { align-items: center; }
+.client-service-settings .form-actions .muted { margin-right: auto; }
+#current-backend-summary { overflow-wrap: anywhere; }

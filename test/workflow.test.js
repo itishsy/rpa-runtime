@@ -122,6 +122,37 @@ test('远程指令拒绝目录外文件和任意命令，清理数据库仅作�
   await service.logger.queue;
 });
 
+test('本机重置清空四个目录，删除子目录及链接并保留链接目标', async t => {
+  const { config, userData, directory, beforeCleanup } = await fixture(t);
+  const root = config.settings.workPath;
+  const windows = fakeWindows();
+  const service = await new RuntimeApp({ config, userData, version: 'test', windows, desktop: desktop(), api: { async request() { throw Error('offline'); } } }).init({ timers: false, autoConnect: false });
+  beforeCleanup.push(() => service.logger.queue);
+  service.authenticated = true;
+  service.runtime.desired = true;
+  for (const name of ['db', 'cache', 'file', 'logs']) {
+    await fs.mkdir(path.join(root, name, 'nested'), { recursive: true });
+    await fs.writeFile(path.join(root, name, 'nested', 'data.txt'), 'data');
+  }
+  const outside = path.join(directory, 'outside');
+  await fs.mkdir(outside);
+  await fs.writeFile(path.join(outside, 'keep.txt'), 'outside');
+  await fs.symlink(outside, path.join(root, 'cache', 'linked'), 'junction');
+  await fs.writeFile(path.join(root, 'keep.txt'), 'keep');
+  const stop = windows.stop;
+  windows.stop = async () => { throw Error('模拟停止失败'); };
+  await assert.rejects(service.control('resetEnvironment'), /停止失败/);
+  await fs.access(path.join(root, 'db', 'nested', 'data.txt'));
+  windows.stop = stop;
+  await service.control('resetEnvironment');
+  assert.equal(windows.stops, 1);
+  assert.equal(windows.starts, 0);
+  assert.equal(service.runtime.desired, false);
+  for (const name of ['db', 'cache', 'file', 'logs']) assert.deepEqual(await fs.readdir(path.join(root, name)), []);
+  assert.equal(await fs.readFile(path.join(outside, 'keep.txt'), 'utf8'), 'outside');
+  assert.equal(await fs.readFile(path.join(root, 'keep.txt'), 'utf8'), 'keep');
+});
+
 test('版本配置写入失败时回滚已替换的文件', async t => {
   const { config } = await fixture(t); const root = config.settings.workPath;
   await fs.mkdir(root, { recursive: true });
@@ -129,6 +160,25 @@ test('版本配置写入失败时回滚已替换的文件', async t => {
   const updater = new Updater(config, null, null, '1.0.0', () => {}, async () => {});
   await assert.rejects(updater.swap([{ from: path.join(root, 'new.jar'), to: path.join(root, 'old.jar') }], async () => { throw new Error('disk full'); }), /disk full/);
   assert.equal(await fs.readFile(path.join(root, 'old.jar'), 'utf8'), 'original');
+});
+
+test('平台切换等待启动就绪，启动超时会停止本次进程', async t => {
+  const { config } = await fixture(t);
+  await fs.mkdir(config.settings.workPath, { recursive: true });
+  await fs.writeFile(path.join(config.settings.workPath, 'startup.bat'), 'test');
+  await config.setProperties({ 'rpa.token': 'test-token' });
+  const logger = new Logger(config.settings.workPath), windows = fakeWindows();
+  let probes = 0, ready = true;
+  const runtime = new Runtime(config, { async request() {
+    if (ready && ++probes >= 3) return 0;
+    throw Error('not ready');
+  } }, windows, logger);
+  await runtime.start({ waitForReady: true, readyTimeoutMs: 1000, readyPollMs: 1 });
+  assert.equal(runtime.status, 'Runnable'); assert.equal(windows.starts, 1);
+  ready = false;
+  await assert.rejects(runtime.start({ waitForReady: true, readyTimeoutMs: 5, readyPollMs: 1 }), /启动超时/);
+  assert.equal(windows.stops, 1); assert.equal(runtime.desired, false); assert.equal(runtime.status, 'Closed');
+  await logger.queue;
 });
 
 test('机器人仍响应时不能虚报停机或继续安装', async t => {

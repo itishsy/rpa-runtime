@@ -20,7 +20,7 @@ function Test-CaRestartDecision($controls) {
     $confirmation=@($controls|Where-Object {$_.type -eq 'Button' -and (Normalize-CaLabel $_.name) -in @('完成','finish','关闭','close','确定','确认','ok','是','yes','否','no')})
     return $question -or $nextReboots -or $confirmation.Count -gt 0
 }
-function Get-CaWizardAction($controls, [string]$operation) {
+function Get-CaWizardAction($controls, [string]$operation, $wizardProfile) {
     $visible=@($controls|Where-Object {$_.enabled -and !$_.offscreen})
     $text=($visible|ForEach-Object {$_.name}) -join ' '
     if($text -match '(安装失败|卸载失败|发生错误|安装出错|installation failed|uninstall failed|fatal error)') { return @{kind='pause'; reason='向导报告失败，需人工检查'} }
@@ -52,6 +52,13 @@ function Get-CaWizardAction($controls, [string]$operation) {
         $no=@($buttons|Where-Object {(Normalize-CaLabel $_.name) -in @('否','no','稍后','以后','稍后重启','restart later','later')})
         if($no.Count -eq 1){return @{kind='invoke';id=$no[0].id;restartDeferred=$true}}
         if(!$later.Count -and !@($visible|Where-Object {$_.type -eq 'CheckBox' -and (Test-CaRestart $_.name) -and !$_.selected}).Count){return @{kind='pause';reason='重启提示无法安全确认，请手动选择稍后重启'}}
+    }
+    if($operation -eq 'install' -and $wizardProfile.confirmSzcaPrerequisites -and !$restartPage -and
+        $text -match '请在安装前主动关掉[\s\S]*避免控件注册失败[\s\S]*您是否继续安装') {
+        $yes=@($buttons|Where-Object {(Normalize-CaLabel $_.name) -in @('是','yes')})
+        $no=@($buttons|Where-Object {(Normalize-CaLabel $_.name) -in @('否','no')})
+        if($buttons.Count -eq 2 -and $yes.Count -eq 1 -and $no.Count -eq 1){return @{kind='invoke';id=$yes[0].id}}
+        return @{kind='pause';reason='深圳CA安装确认按钮无法识别'}
     }
     $agreements=@($visible|Where-Object { $_.type -in @('CheckBox','RadioButton') -and $_.name -match '^(我接受|我同意|接受许可|同意许可|i accept|i agree)' -and !$_.selected })
     if($agreements.Count -gt 1){return @{kind='pause';reason='许可确认选项不唯一'}}
@@ -108,6 +115,28 @@ function Get-CaLiveSnapshot([IntPtr]$handle) {
         throw
     }
 }
+function Get-GdcaWizardAction([IntPtr]$window, $buttons) {
+    $templates=[Collections.Generic.List[int[]]]::new()
+    $labels=[Collections.Generic.List[string]]::new()
+    foreach($label in @('later','complete','install','accept','loading')) {
+        foreach($template in $buttons.$label){$templates.Add([int[]]$template);$labels.Add($label)}
+    }
+    $matches=[CaGdca.Wizard]::Scan($window,$templates.ToArray())
+    if(!$matches){return $null}
+    $found=@{}
+    for($index=0;$index -lt $matches.Length;$index++){
+        $location=$matches[$index]
+        if($location -eq -1){continue}
+        $label=$labels[$index]
+        if($location -eq -2 -or ($found.ContainsKey($label) -and $found[$label].location -ne $location)){return $null}
+        $found[$label]=@{label=$label;location=$location;template=$templates[$index]}
+    }
+    if($found.later){return $found.later}
+    if($found.complete){return $found.complete}
+    if($found.install -and $found.accept){return $found.accept}
+    if($found.install){return $found.install}
+    return $found.loading
+}
 function Invoke-CaWizardLoop($child, $wizardProfile, [string]$operation) {
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
@@ -117,7 +146,7 @@ function Invoke-CaWizardLoop($child, $wizardProfile, [string]$operation) {
         $members=@([CaNoReboot]::ProcessIds()|Where-Object {$_ -ne $PID})
         $owned=@()
         foreach($handle in [CaNoReboot]::OwnedWindows()) {
-            if([CaNoReboot]::ClassName($handle) -in @('ConsoleWindowClass','IME','MSCTFIME UI','WanNengWBStatus','tooltips_class32')){continue}
+            if([CaNoReboot]::ClassName($handle) -in @('ConsoleWindowClass','IME','MSCTFIME UI','WanNengWBStatus','tooltips_class32','gdipButton')){continue}
             $windowProcess=[CaNoReboot]::WindowProcessId($handle)
             if($members -contains $windowProcess){$process=Get-Process -Id $windowProcess -ErrorAction SilentlyContinue;if($process -and $wizardProfile.ignoreProcessNames -notcontains ($process.ProcessName+'.exe')){$owned+=,@{handle=$handle}}}
         }
@@ -129,20 +158,34 @@ function Invoke-CaWizardLoop($child, $wizardProfile, [string]$operation) {
             if(!$snapshot){continue}
             # Some uninstallers use a generic title for the final success acknowledgment.
             # Only an owned, explicit success message with a single safe button qualifies.
-            if(!$known -and !(Test-CaUninstallConfirmation $snapshot.controls $operation)){continue}
+            $gdcaWindow=$operation -eq 'install' -and $wizardProfile.gdcaWizard -and
+                [CaNoReboot]::ClassName($window.handle) -eq 'TWizardForm' -and ($known -or !$title)
+            if(!$known -and !$gdcaWindow -and !(Test-CaUninstallConfirmation $snapshot.controls $operation)){continue}
             $available=(@($snapshot.controls|Where-Object {$_.type -eq 'Button' -and $_.enabled -and !$_.offscreen}|Select-Object -First 8|ForEach-Object {$_.name}) -join '、')
             $lastStep='；窗口：'+$title+'；可用按钮：'+$available
             $nativeMode=$snapshot.nativeMode
-            $decision=Get-CaWizardAction $snapshot.controls $operation
+            $decision=Get-CaWizardAction $snapshot.controls $operation $wizardProfile
             if($decision.kind -eq 'pause'){
                 $available=(@($snapshot.controls|Where-Object {$_.type -eq 'Button' -and $_.enabled -and !$_.offscreen}|Select-Object -First 8|ForEach-Object {$_.name}) -join '、')
                 throw ($decision.reason+'；窗口：'+$title+'；按钮：'+$available)
             }
-            if($decision.kind -eq 'wait'){if(@($snapshot.controls|Where-Object {$_.type -eq 'ProgressBar' -and !$_.offscreen}).Count -gt 0){$progressing=$true};continue}
+            $gdca=$null
+            if($decision.kind -eq 'wait'){
+                if($gdcaWindow) {
+                    $gdca=Get-GdcaWizardAction $window.handle $gdcaButtons
+                }
+                if(!$gdca -or $gdca.label -eq 'loading'){
+                    if($gdca.label -eq 'loading' -or @($snapshot.controls|Where-Object {$_.type -eq 'ProgressBar' -and !$_.offscreen}).Count -gt 0){$progressing=$true}
+                    continue
+                }
+                $decision=@{kind='image';id=$gdca.label;restartDeferred=($gdca.label -eq 'later')}
+            }
             $signature=$title+'|'+(($snapshot.controls|ForEach-Object {$_.name+':'+$_.selected}) -join '|')+'|'+$decision.id+'|'+$decision.kind
             if($signature -eq $lastSignature -and ([DateTime]::UtcNow-$lastActionAt).TotalSeconds -lt 3){continue}
             # Never act on a recycled control belonging to another process.
-            if($nativeMode) {
+            if($gdca) {
+                if(![CaGdca.Wizard]::Click($window.handle,$gdca.template,$gdca.location)){continue}
+            } elseif($nativeMode) {
                 $controlHandle=[IntPtr]::new([long]$decision.id)
                 if($decision.kind -eq 'invoke'){[CaNoReboot]::Click($controlHandle)}else {
                     [CaNoReboot]::Click($controlHandle)

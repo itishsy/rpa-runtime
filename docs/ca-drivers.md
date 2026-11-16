@@ -224,3 +224,37 @@ API ZIP只在专用目录中解压，拒绝越界路径及Monitor/driver内容�
 官方默认目录为%PROGRAMFILES(X86)%\scca\sccp，卸载工具名取自包内config.xml。调用厂商卸载工具处理服务、COM及驱动注册，再清理产品目录和%LOCALAPPDATA%\sccp并复查关联集成；不自行删除系统证书或共用CSP。包内厂商卸载脚本也会处理64位scca目录，产品可供四川其他业务共用，界面明确提示卸载影响。完整业务登录和厂商真实安装/卸载流程本轮未执行，不将只读CLI检查当作安装成功。
 
 82项测试覆盖Qt参数、无控制台、禁止重启与向导监视、升级一次性补入和主动删除不恢复。界面验证增加成都行检查，原有四地区继续保留。
+
+## 南昌公积金单位CA（1.2.25）
+
+新增nanchang-gjj，按用户提供的南昌公积金官方“开发商及单位登录指南.zip”及包内单位用户UKey指南，先安装江西CA海泰用户工具.exe，再安装JITComVCTK_S2.1.13.4.exe，卸载顺序相反。不安装PNXClient专管员客户端，不修改PIN，不操作个人证书。官方ZIP首次下载中断，使用HTTP/1.1断点续传后通过7-Zip完整性校验，大小64984175字节；SHA256为38ce5be890dd2983cca9b4c7e73dc381bc21e6084892f658d90fcb67bb1a496e。ZIP中文名使用GB18030，两个组件共用ZIP缓存。
+
+海泰为NSIS HaiKey CSP 5.0.2015.5251，安装包SHA256为f4876f92bbeae8800e66942ebf5f14a060ab0cde0fcfb298e55de3d810d0c2f0，优先使用/S静默安装与卸载，保留向导监视。包内脚本将组件写入System32/SysWOW64，卸载器为SysWOW64/uninst20052.exe，产品卸载键HaiKey CSP。
+
+JIT为InstallShield InstallScript，安装包SHA256为99f1763cabcf29ccff9ab5a208ce43e397e906c4c139d49e6be179c6f339f1e5。仅运行/extract_all提取元数据，未安装；提取参数依据https://docs.revenera.com/installshield/helplibrary/IHelpSetup_EXECmdLine.htm。ProductGUID为{561B362A-7F71-41E5-A52A-97FE8035EB90}，目标目录元数据为JIT/Client，卸载使用该GUID的InstallShield Installation Information/setup.exe及-removeonly参数。随包setup.iss及unsetup.iss记录版本2.21.11.3，和外部文件名版本不同，本轮不将未验证的静默响应文件直接用于安装，采用向导自动确认；官方单位指南截图的下一步、完成文字已适配。未知维护页或其他未适配提示暂停，不盲目确认。
+
+两组件的系统路径、参数及卸载标识放在固定厂商策略ca-vendor-profiles.json中，导入或修改关键字段会被拒绝。海泰系统路径例外不扩大通用清理目录范围；适配器再次验证固定配置。仅调用厂商卸载器处理系统/共享组件，后处理最多删除声明目录中的空目录；不会递归删除Windows目录或手动清除CSP、系统证书。卸载后只读复查指定20052系统文件、CSP注册项、JIT系统DLL及GUID产品项，发现残留不报告成功。共享组件可能影响其他CA业务，安装前界面提示保存工作、关闭浏览器和拔出UKey。禁止自动重启的Job/令牌限制不变。
+
+90项测试覆盖配置边界、升级补入一次、系统组件只读复查及原有安装/卸载流程。用实际下载ZIP验证两个EXE的解压与SHA256，并验证只下载一次、重复准备复用缓存；界面验证包含南昌双组件入口。完整厂商实机安装卸载及单位CA业务登录本轮未执行。
+
+## CA独立操作及南昌下载恢复（1.2.26）
+
+按用户要求，移除执行器必须停止才允许安装/卸载CA的前后端检查，不再探测或停止执行器；CA页移除停止入口及相应文案。运行、就绪等状态都可操作CA，其他前台操作仍串行执行，校验、禁止重启和卸载复查不变。
+
+修复南昌下载过程net::ERR_CONTENT_LENGTH_MISMATCH：匿名HTTPS下载最多4次尝试，保留.download断点并发送Range续传；服务端忽略Range时从头覆盖，不将整个响应错误拼接到断点。续传响应的Content-Range须匹配请求偏移；校验失败丢弃内容，下载失败不会覆盖正式缓存。连接响应头超时30秒，下载流保留15分钟超时。第一次使用Electron网络栈，重试交替使用Node Fetch备用通道，保持证书校验且不携带服务端Token或Cookie，重定向不允许降级HTTP。
+
+错误Content-Length或传输中断只有在落盘文件与内置SHA256完全一致时才可判为完整；不完整文件不得执行。连续网络错误保留断点，下次操作继续。界面显示正在重试下载。
+
+94项测试及隔离界面验证通过，覆盖中断恢复、Range忽略/错误、哈希不符、旧缓存保留和执行器运行时允许CA操作。实际使用Electron下载南昌官网ZIP，注入一次截图中的网络错误后，后续下载再次发生中断并自动恢复，最终ZIP和两个EXE均通过原固定SHA256校验；未执行驱动安装。验证日志为artifacts/nanchang-download-verify.log。
+
+## 海泰内嵌解压向导修复（1.2.27）
+
+海泰NSIS安装器即使传入/S，仍会启动内嵌的JITCertToolkits.exe（WinRAR SFX）。此前窗口标题不匹配而跳过Install。固定海泰配置增加WinRAR self-extracting archive，升级时补入旧清单；仍必须属于本次受限Job中的安装进程，其他地区不增加此标题。已有Install及进度条策略无需放宽。用隔离模拟窗口实测相同英文标题、Install按钮和进度条，再选择稍后重启并完成；没有执行厂商驱动安装。
+
+## 执行器停止与账号切换（1.2.28）
+
+修复Windows进程清单过期和检查后进程自行退出导致的账号切换失败。Get-Process仅忽略NoProcessFoundForGivenId；Stop-Process使用进程对象，失败后仅在确认HasExited时继续，权限错误仍抛出。结尾清除已捕获错误残留的PowerShell失败状态，避免退出码误报。Runtime.stop原有HTTP存活复查保留，不会将仍响应的服务标记为停止。实测仅操作已退出的测试子进程；模拟停止瞬间退出和权限拒绝两种情况，不操作用户执行器。
+
+## 参考IDE完善平台切换（1.2.29）
+
+对照rpa-ide/platform-service.js及executor-control.js补齐退出等待与启动就绪确认：停止进程后等待实际退出（总预算15秒），切换启动及回滚启动等待本机状态0/1（60秒），超时停止本次进程并沿用原平台回滚，服务未就绪不提示切换成功。保留Runtime现有切换前认证与任务空闲检查，避免认证失败打断原执行器；不复制IDE中与当前客户端无关的固定目录或全局进程操作。开发数据库和UKey配置回归验证未被云账号切换改变。98项测试通过。

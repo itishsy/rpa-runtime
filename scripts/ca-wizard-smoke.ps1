@@ -1,10 +1,13 @@
-﻿param([switch]$PolicyOnly,[ValidateSet('install','uninstall')][string]$Operation='install',[switch]$Qingdao)
+﻿param([switch]$PolicyOnly,[ValidateSet('install','uninstall')][string]$Operation='install',[switch]$Qingdao,[switch]$HaitaiSfx)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
 $projectRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 . (Join-Path $projectRoot 'src/ca-wizard.ps1')
 function Control([string]$id,[string]$name,[string]$type='Button',[bool]$selected=$false) { return @{id=$id;name=$name;type=$type;selected=$selected;enabled=$true;offscreen=$false} }
 $cases=@(
+ @{name='huizhou-prerequisites';profile=@{confirmSzcaPrerequisites=$true};controls=@((Control text '请在安装前主动关掉 IE浏览器等软件，避免控件注册失败！您是否继续安装 请单击“是”继续，或按“否”退出安装！' Text),(Control y '是(&Y)'),(Control n '否(&N)'));expected='invoke';id='y'},
+ @{name='huizhou-prerequisites-other-profile';controls=@((Control text '请在安装前主动关掉 IE浏览器等软件，避免控件注册失败！您是否继续安装' Text),(Control y '是'),(Control n '否'));expected='wait'},
+ @{name='haitai-sfx';controls=@((Control text 'Press Install button to start extraction.' Text),(Control progress '' ProgressBar),(Control i 'Install'),(Control cancel 'Cancel'));expected='invoke';id='i'},
  @{name='dongguan-inno-welcome';controls=@((Control text '欢迎使用 深圳CA数字证书驱动 安装向导' Text),(Control n '下一步(N) >'),(Control cancel '取消'));expected='invoke';id='n'},
  @{name='qingdao-welcome';controls=@((Control text '在开始安装之前，建议先关闭其他所有应用程序。这将允许安装程序更新指定的系统文件，而不需要重新启动你的计算机。' Text),(Control n '下一步(&N) >'),(Control cancel '取消'));expected='invoke';id='n'},
  @{name='qingdao-reboot-finish';controls=@((Control text '你的系统需要重新启动，以便完成公积金证书助手的安装。现在要重新启动吗？' Text),(Control now '是，现在重新启动(&Y)' RadioButton $true),(Control later '否，我稍后再自行重新启动(&N)' RadioButton),(Control finish '完成(&F)'));expected='select';id='later'},
@@ -49,7 +52,7 @@ $cases=@(
 $results=@()
 foreach($case in $cases) {
  $caseOperation=if($case.operation){$case.operation}else{'install'}
- $actual=Get-CaWizardAction $case.controls $caseOperation
+ $actual=Get-CaWizardAction $case.controls $caseOperation $case.profile
  if($actual.kind -ne $case.expected -or ($case.id -and $actual.id -ne $case.id)){throw ('Policy failed: '+$case.name+' '+($actual|ConvertTo-Json -Compress))}
  $results+=@{name=$case.name;kind=$actual.kind}
 }
@@ -73,10 +76,14 @@ $mock=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures/ca-test-wizard
 $first=if($Operation -eq 'uninstall'){'Uninstall'}elseif($Qingdao){'下一步(&N) >'}else{'Next'}
 $welcomeText=if($Qingdao){'在开始安装之前，建议先关闭其他所有应用程序。这将允许安装程序更新指定的系统文件，而不需要重新启动你的计算机。'}else{'Click Next to continue.'}
 $mock=$mock.Replace('__SCENARIO__',$(if($Qingdao){'qingdao'}else{'generic'})).Replace('__RESULT__',$resultFile.Replace("'","''")).Replace('__FIRST__',$first).Replace('__WELCOME__',$welcomeText).Replace('__NOW__',$(if($Qingdao){'是，现在重新启动(&Y)'}else{'Restart now'})).Replace('__LATER__',$(if($Qingdao){'否，我稍后再自行重新启动(&N)'}else{'Restart later'})).Replace('__FINISH__',$(if($Qingdao){'完成(&F)'}else{'Finish'}))
+if($HaitaiSfx){
+ $mock=$mock.Replace('RPA CA Test Wizard','WinRAR self-extracting archive').Replace('Click Next to continue.','Press Install button to start extraction.').Replace("Text='Next'","Text='Install'")
+ $mock=$mock.Replace('[void]$form.ShowDialog()', '$bar=[Windows.Forms.ProgressBar]::new();$bar.Location=[Drawing.Point]::new(20,140);$form.Controls.Add($bar);[void]$form.ShowDialog()')
+}
 $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName='powershell.exe';$start.Arguments='-NoProfile -NonInteractive -OutputFormat Text -STA -EncodedCommand '+[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($mock));$start.UseShellExecute=$false;$start.CreateNoWindow=$true;$start.RedirectStandardError=$true;$start.RedirectStandardOutput=$true
 $child=[Diagnostics.Process]::Start($start)
 try {
- $response=Invoke-CaWizardLoop $child @{windowTitles=@('RPA CA Test Wizard');timeoutSeconds=45;ignoreProcessNames=@()} $Operation
+ $response=Invoke-CaWizardLoop $child @{windowTitles=$(if($HaitaiSfx){@('WinRAR self-extracting archive')}else{@('RPA CA Test Wizard')});timeoutSeconds=45;ignoreProcessNames=@()} $Operation
  if($response.code -ne 0 -or $response.wizardClicks -lt $(if($Qingdao){6}else{3})){throw ('Mock wizard result invalid: '+($response|ConvertTo-Json -Compress))}
  $result=Get-Content -LiteralPath $resultFile -Raw|ConvertFrom-Json
  if($result.restartNow -or !$result.restartLater){throw 'Did not choose restart later'}

@@ -8,7 +8,7 @@ const { createHash } = require('node:crypto');
 const { atomicWrite, read } = require('./config');
 const AdmZip = require('adm-zip');
 const { CaWindows } = require('./ca-windows');
-const { caSafetyReason, assertCaSafe, compatProfile, upgradeCompatProfile } = require('./ca-safety');
+const { caSafetyReason, caInstallBlock, assertCaSafe, compatProfile, vendorProfile, upgradeCompatProfile, upgradeHuizhouProfile, isPinnedCaHttpSource } = require('./ca-safety');
 const { safePath } = require('./files');
 const GUID = /^\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}$/i;
 const retiredCaIds = new Set(['dongguan-gjj', 'dongguan-gjj-compat']);
@@ -28,20 +28,78 @@ function validateRegistry(value) {
   if (segments.length < 2 || segments.some(s => !s.trim()) || /^(Microsoft|Classes|Policies|WOW6432Node)$/i.test(segments[0])) throw new Error('注册表清理需指定专用厂商下的产品子项');
   return value;
 }
-async function downloadAnonymous(url, destination, { onProgress, fetchImpl = fetch }) {
-  let target = new URL(url);
-  for (let redirects = 0; redirects <= 5; redirects++) {
-    if (target.protocol !== 'https:' || target.username || target.password) throw new Error('CA下载必须使用HTTPS地址');
-    const response = await fetchImpl(target.href, { redirect: 'manual', credentials: 'omit', signal: AbortSignal.timeout(15 * 60 * 1000) });
-    if ([301, 302, 303, 307, 308].includes(response.status)) { const location = response.headers.get('location'); await response.body?.cancel(); if (!location) throw new Error('CA下载重定向缺少地址'); target = new URL(location, target); continue; }
-    if (!response.ok || !response.body) throw new Error('CA下载失败（HTTP ' + response.status + '）');
-    const temporary = destination + '.download'; let received = 0; const total = Number(response.headers.get('content-length')) || 0;
-    const stream = Readable.fromWeb(response.body);
-    stream.on('data', chunk => { received += chunk.length; if (received > 512 * 1024 * 1024) stream.destroy(new Error('CA安装包不能超过512MB')); onProgress({ received, total }); });
-    try { await pipeline(stream, createWriteStream(temporary)); if (!received || total && total !== received) throw new Error('CA安装包为空或不完整'); await fs.rename(temporary, destination); return; }
-    finally { await fs.rm(temporary, { force: true }); }
+async function downloadAnonymous(url, destination, { onProgress = () => {}, sha256, fetchImpl = fetch, fallbackFetchImpl = fetch }) {
+  const temporary = destination + '.download', limit = 512 * 1024 * 1024;
+  const fatal = message => Object.assign(new Error(message), { retryable: false });
+  const complete = async () => !!sha256 && (await checkCachedFile(temporary, sha256)).valid;
+  let lastError;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      let offset = 0;
+      try {
+        const stat = await fs.lstat(temporary);
+        if (!stat.isFile() || stat.isSymbolicLink() || stat.size > limit) throw fatal('CA临时缓存必须为512MB以内的普通文件');
+        if (await complete()) { await fs.rename(temporary, destination); return; }
+        offset = stat.size;
+      } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      let target = new URL(url), response;
+      for (let redirects = 0; redirects <= 5; redirects++) {
+        if ((target.protocol !== 'https:' && !(redirects === 0 && isPinnedCaHttpSource(target, sha256))) || target.username || target.password) throw fatal('CA下载必须使用HTTPS地址');
+        const connection = new AbortController();
+        const headerTimeout = setTimeout(() => connection.abort(new Error('CA下载连接超时')), 30000);
+        try {
+          response = await (attempt % 2 ? fallbackFetchImpl : fetchImpl)(target.href, {
+            redirect: 'manual', credentials: 'omit', signal: AbortSignal.any([connection.signal, AbortSignal.timeout(15 * 60 * 1000)]),
+            ...(offset ? { headers: { Range: `bytes=${offset}-` } } : {})
+          });
+        } finally { clearTimeout(headerTimeout); }
+        if (![301, 302, 303, 307, 308].includes(response.status)) break;
+        const location = response.headers.get('location'); await response.body?.cancel();
+        if (!location) throw fatal('CA下载重定向缺少地址');
+        if (redirects === 5) throw fatal('CA下载重定向过多');
+        target = new URL(location, target);
+      }
+      if (!response.ok || !response.body) {
+        await response.body?.cancel();
+        if (response.status === 416) { await fs.rm(temporary, { force: true }); throw new Error('CA断点已失效，重新下载'); }
+        throw Object.assign(new Error('CA下载失败（HTTP ' + response.status + '）'), { retryable: response.status >= 500 || [408, 429].includes(response.status) });
+      }
+      let total = Number(response.headers.get('content-length')) || 0;
+      if (response.status === 206) {
+        const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') || '');
+        if (!range || Number(range[1]) !== offset || Number(range[2]) < offset || Number(range[3]) <= Number(range[2])) {
+          await response.body.cancel(); await fs.rm(temporary, { force: true }); throw new Error('CA续传范围无效，重新下载');
+        }
+        total = Number(range[3]);
+      } else offset = 0; // Server ignored Range: replace the partial file, never append a full response.
+      if (total > limit) { await response.body.cancel(); throw fatal('CA安装包不能超过512MB'); }
+      let received = offset;
+      const stream = Readable.fromWeb(response.body);
+      stream.on('data', chunk => {
+        received += chunk.length;
+        if (received > limit) stream.destroy(fatal('CA安装包不能超过512MB'));
+        onProgress({ received, total, attempt: attempt + 1 });
+      });
+      try { await pipeline(stream, createWriteStream(temporary, { flags: offset ? 'a' : 'w' })); }
+      catch (error) {
+        // Chromium may reject an incorrect Content-Length even after delivering the
+        // complete archive. Only the pinned SHA-256 can establish completeness.
+        if (error.retryable !== false && await complete()) { await fs.rename(temporary, destination); return; }
+        throw error;
+      }
+      const verified = await complete();
+      if (!verified && total && received < total) throw new Error('CA下载提前结束，保留断点继续下载');
+      if (sha256 ? !verified : !received || total && total !== received) {
+        await fs.rm(temporary, { force: true }); throw new Error('CA安装包为空、不完整或SHA-256校验失败');
+      }
+      await fs.rename(temporary, destination); return;
+    } catch (error) {
+      if (error.retryable === false) throw error;
+      lastError = error;
+      onProgress({ stage: 'retry', attempt: attempt + 1, received: 0, total: 0 });
+    }
   }
-  throw new Error('CA下载重定向过多');
+  throw new Error('CA安装包下载未完成，已自动重试；再次操作将复用下载断点。' + (lastError?.message ? '原因：' + lastError.message.slice(0, 160) : ''));
 }
 function under(file, root) { return file.toLowerCase().startsWith(root.toLowerCase().replace(/\\+$/, '') + '\\'); }
 async function checkCachedFile(file, expected) {
@@ -66,7 +124,8 @@ function validateCatalog(input) {
       if (!p || !/^[a-z0-9-]{1,64}$/i.test(p.id || '') || packageIds.has(p.id) || !['msi', 'exe', 'bundle'].includes(p.type)) throw new Error('安装包标识或类型无效');
       packageIds.add(p.id);
       if (!/^[a-f0-9]{64}$/i.test(p.sha256 || '')) throw new Error('每个安装包必须配置SHA-256校验值');
-      { const url = new URL(p.url); if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw new Error('下载地址必须为无凭据的HTTPS地址'); }
+      const url = new URL(p.url);
+      if ((url.protocol !== 'https:' && !(isPinnedCaHttpSource(url, p.sha256) && vendorProfile(p))) || url.username || url.password || url.hash) throw new Error('下载地址必须为无凭据的HTTPS地址');
       if (typeof p.automatic !== 'boolean') throw new Error('必须标明是否支持自动安装');
       const installerKind = p.installerKind || '';
       if (installerKind && !['inno', 'qt-ifw'].includes(installerKind)) throw new Error('不支持的安装器类型');
@@ -87,7 +146,8 @@ function validateCatalog(input) {
       }
       if (p.archiveEntry && (typeof p.archiveEntry !== 'string' || p.archiveEntry.split(/[\\/]/).some(x => !x || x === '..' || x === '.') || /^[\\/]/.test(p.archiveEntry) || p.archiveEntry.includes(':') || !p.archiveEntry.toLowerCase().endsWith('.' + p.type) || !/^[a-f0-9]{64}$/i.test(p.installerSha256 || ''))) throw new Error('ZIP需提供有效安装程序路径和SHA-256');
       if (p.archiveEntryEncoding && (p.archiveEntryEncoding !== 'gb18030' || !p.archiveEntry)) throw new Error('ZIP文件名编码仅支持已声明安装程序的gb18030');
-      if ((p.type === 'bundle' || p.bundledInstaller || p.vendorOnlyCleanup) && !compatProfile(p)) throw new Error('兼容组件必须使用内置的固定安装配置');
+      const fixedVendor = vendorProfile(p);
+      if ((p.type === 'bundle' || p.bundledInstaller || p.vendorOnlyCleanup) && !compatProfile(p) && !fixedVendor) throw new Error('兼容组件必须使用内置的固定安装配置');
       if (p.type === 'msi' && !GUID.test(p.productCode || '')) throw new Error('MSI需提供产品GUID，用于检测和卸载');
       if (p.type === 'exe' && p.automatic && !p.installArgs.length) throw new Error('自动安装EXE需提供已验证的静默参数');
       const cleanupDirs = (p.cleanupDirs || []).map(validateDir);
@@ -95,7 +155,7 @@ function validateCatalog(input) {
         if (roots.some(r => (r.path.toLowerCase() === dir.toLowerCase() || under(r.path, dir) || under(dir, r.path)))) throw new Error('不同安装包不能配置重叠的清理目录');
         roots.push({ driver: item.id, path: dir });
       }
-      for (const key of ['detectFile', 'uninstallFile']) if (p[key] && (!cleanupDirs.some(dir => under(p[key], dir)) || p[key].includes('..') || /[%]/.test(p[key].replace(/^%[^%]+%/, '')) || /[\r\n:*?"<>|]/.test(p[key]))) throw new Error('检测文件和卸载程序必须位于已声明的专用目录内');
+      for (const key of ['detectFile', 'uninstallFile']) if (p[key] && ((!fixedVendor && !cleanupDirs.some(dir => under(p[key], dir))) || p[key].includes('..') || /[%]/.test(p[key].replace(/^%[^%]+%/, '')) || /[\r\n:*?"<>|]/.test(p[key]))) throw new Error('检测文件和卸载程序必须位于已声明的专用目录内');
       if (p.type === 'exe' && (!p.detectFile || !p.uninstallFile || !/\.exe$/i.test(p.uninstallFile))) throw new Error('EXE需配置检测文件和专用卸载程序');
       return { id: p.id, name: String(p.name || item.name).slice(0, 200), type: p.type, bundledInstaller: p.bundledInstaller || '', vendorOnlyCleanup: !!p.vendorOnlyCleanup, url: p.url || '', sha256: p.sha256.toLowerCase(), archiveEntry: p.archiveEntry || '', archiveEntryEncoding: p.archiveEntryEncoding || '', installerSha256: p.installerSha256 || '', automatic: p.automatic, wizard, installerKind, minDotNetRelease: p.minDotNetRelease, installDirectory: p.installDirectory || '', uninstallKey: p.uninstallKey || '', installArgs: p.installArgs, uninstallArgs: p.uninstallArgs, productCode: p.productCode || '', detectFile: p.detectFile || '', uninstallFile: p.uninstallFile || '', cleanupDirs, cleanupRegistry: (p.cleanupRegistry || []).map(validateRegistry) };
     });
@@ -125,7 +185,19 @@ class CaManager {
     if (Array.isArray(source)) for (const record of source) for (const p of record.packages || []) {
       const upgraded = upgradeCompatProfile(p);
       if (upgraded) { Object.assign(p, upgraded); migrated = true; }
-      const builtin = defaults.find(item => item.id === record.id)?.packages.find(item => item.id === p.id);
+      const builtinRecord = defaults.find(item => item.id === record.id);
+      const builtin = builtinRecord?.packages.find(item => item.id === p.id);
+      const huizhouUpgrade = upgradeHuizhouProfile(p);
+      if (huizhouUpgrade) {
+        Object.assign(p, huizhouUpgrade);
+        if (record.id === 'huizhou-gjj' && record.notes === '深圳CA数字证书EKEY管理工具 3.7.8.7。优先静默安装和卸载，自动确认已识别的厂商提示，禁止自动重启。') record.notes = builtinRecord.notes;
+        migrated = true;
+      }
+      // HaiKey /S still starts an embedded JITCertToolkits WinRAR SFX.
+      // Limit the upgrade to the fixed vendor package; clicks remain process-owned.
+      if (p.id === 'nc-haitai' && vendorProfile(p) && p.wizard?.enabled && !p.wizard.windowTitles.includes('WinRAR self-extracting archive')) {
+        p.wizard.windowTitles.push('WinRAR self-extracting archive'); migrated = true;
+      }
       if (!Object.hasOwn(p, 'wizard') && builtin?.wizard && p.sha256 === builtin.sha256 && p.uninstallFile === builtin.uninstallFile) { p.wizard = builtin.wizard; migrated = true; }
       if (record.id === 'qingdao-gjj' && p.sha256 === builtin?.sha256 && p.wizard?.enabled && Array.isArray(p.wizard.ignoreProcessNames) && !p.wizard.ignoreProcessNames.includes('SDCACRWebServer.exe')) {
         p.wizard.ignoreProcessNames.push('SDCACRWebServer.exe'); migrated = true;
@@ -138,19 +210,20 @@ class CaManager {
   }
   list() { return this.records.map(r => {
     const safetyBlock = r.packages.map(caSafetyReason).find(Boolean) || '';
-    return { ...r, automatic: !safetyBlock && r.packages.every(p => p.automatic || p.wizard?.enabled), automationMode: safetyBlock ? 'blocked' : r.packages.every(p => p.automatic) ? 'silent' : r.packages.every(p => p.automatic || p.wizard?.enabled) ? 'wizard' : 'manual', packageCount: r.packages.length, ...(this.states.get(r.id) || { status: '未检测', detail: '' }), safetyBlock };
+    const installBlock = safetyBlock || r.packages.map(caInstallBlock).find(Boolean) || '';
+    return { ...r, automatic: !installBlock && r.packages.every(p => p.automatic || p.wizard?.enabled), automationMode: installBlock ? 'blocked' : r.packages.every(p => p.automatic) ? 'silent' : r.packages.every(p => p.automatic || p.wizard?.enabled) ? 'wizard' : 'manual', packageCount: r.packages.length, ...(this.states.get(r.id) || { status: '未检测', detail: '' }), safetyBlock, installBlock };
   }); }
   async save(input) { if (Array.isArray(input) && input.some(record => retiredCaIds.has(record?.id))) throw new Error('东莞公积金两条历史安装项已移除，不能重新导入'); const records = validateCatalog(input); await atomicWrite(this.file, JSON.stringify(records, null, 2)); this.records = records; this.states.clear(); this.publish(); return records; }
   async inspect(record) { const states = []; for (const p of record.packages) states.push(await this.adapter.inspect(p)); return states; }
-  async refresh() {
+  async refresh({ isCurrent = () => true } = {}) {
     for (const record of this.records) {
-      try { const states = await this.inspect(record); const installed = states.filter(s => s.installed).length; const previous = this.states.get(record.id) || {}; this.states.set(record.id, { ...previous, status: previous.cleanupVerified === false ? previous.rebootRequired ? '卸载待重启' : '未确认清理' : installed === states.length ? '已安装' : installed ? '部分安装' : states.some(s => s.residue) ? '有残留' : '未安装', detail: previous.detail || '' }); }
-      catch (error) { this.states.set(record.id, { status: '检测失败', detail: error.message }); }
+      try { const states = await this.inspect(record); if (!isCurrent()) break; const installed = states.filter(s => s.installed).length; const previous = this.states.get(record.id) || {}; this.states.set(record.id, { ...previous, status: previous.cleanupVerified === false ? previous.rebootRequired ? '卸载待重启' : '未确认清理' : installed === states.length ? '已安装' : installed ? '部分安装' : states.some(s => s.residue) ? '有残留' : '未安装', detail: previous.detail || '' }); }
+      catch (error) { if (!isCurrent()) break; this.states.set(record.id, { status: '检测失败', detail: error.message }); }
     }
     this.publish(); return this.list();
   }
   async prepare(p, progress = () => {}) {
-    assertCaSafe(p);
+    assertCaSafe(p, 'install');
     const installerHash = p.archiveEntry ? p.installerSha256.toLowerCase() : p.sha256;
     const installer = await safePath(this.userData, path.join('ca-cache', installerHash + '.' + p.type));
     const destination = p.archiveEntry ? await safePath(this.userData, path.join('ca-cache', p.sha256 + '.zip')) : installer;
@@ -182,7 +255,7 @@ class CaManager {
         const source = await safePath(this.bundledRoot, p.bundledInstaller);
         await fs.writeFile(destination, await fs.readFile(source));
         this.log(p.name + '：使用内置兼容组件，无需下载');
-      } else await this.download(p.url, destination, { sha256: p.sha256, onProgress: bytes => progress({ ...bytes, stage: 'download' }) });
+      } else await this.download(p.url, destination, { sha256: p.sha256, onProgress: bytes => progress({ ...bytes, stage: bytes.stage || 'download' }) });
       if (!(await checkCachedFile(destination, p.sha256)).valid) {
         await fs.rm(destination, { force: true });
         throw new Error('CA安装包校验失败，未执行安装');
@@ -218,7 +291,7 @@ class CaManager {
   async operate(id, action, progress = () => {}) {
     const record = this.records.find(r => r.id === id);
     if (!record || !['install', 'uninstall'].includes(action)) throw new Error('CA驱动或操作无效');
-    for (const p of record.packages) assertCaSafe(p);
+    for (const p of record.packages) assertCaSafe(p, action);
     const verb = action === 'install' ? '安装' : '卸载';
     this.states.set(id, { status: `${verb}中`, detail: '' }); this.publish();
     let reboot = false;

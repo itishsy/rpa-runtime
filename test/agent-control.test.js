@@ -8,6 +8,14 @@ test('Runtime control authenticates, switches once, verifies device and refuses 
  assert.equal((await fetch(base+'/api/agent/status')).status,401);
  await assert.rejects(control.takeover({...input,machineCode:'other'}),/设备/);assert.equal(app.runtime.stops,0);
  const headers={'X-RPA-Debug-Token':'test-debug-token-123456789','Content-Type':'application/json'};
+ app.platforms={records:[{id:'one',name:'万科',tokenEncrypted:'private'},{id:'two',name:'龙湖'}]};
+ const readStatus=()=>fetch(base+'/api/agent/status',{headers}).then(response=>response.json());
+ app.config.settings.activePlatformId='one';
+ const first=await readStatus();
+ assert.equal(first.platformName,'万科');
+ assert.ok(!JSON.stringify(first).includes('private'));
+ app.config.settings.activePlatformId='two';
+ assert.equal((await readStatus()).platformName,'龙湖');
  const call=()=>fetch(base+'/api/agent/takeover',{method:'POST',headers,body:JSON.stringify(input)}).then(r=>r.json());
  const [a,b]=await Promise.all([call(),call()]);assert.equal(a.mode,'debug');assert.equal(b.takeover.state,'completed');assert.equal(app.runtime.stops,1);assert.equal(app.runtime.starts,1);
  await assert.rejects(control.takeover({...input,requestId:'other'}),/占用/);

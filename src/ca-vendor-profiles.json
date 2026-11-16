@@ -1,0 +1,232 @@
+[
+  {
+    "type": "exe",
+    "url": "https://weixin.ncgjj.com.cn:7990/netface/indexue/%E5%BC%80%E5%8F%91%E5%95%86%E5%8F%8A%E5%8D%95%E4%BD%8D%E7%99%BB%E5%BD%95%E6%8C%87%E5%8D%97.zip",
+    "sha256": "38ce5be890dd2983cca9b4c7e73dc381bc21e6084892f658d90fcb67bb1a496e",
+    "archiveEntryEncoding": "gb18030",
+    "installerKind": "",
+    "installDirectory": "",
+    "cleanupRegistry": [],
+    "vendorOnlyCleanup": true,
+    "id": "nc-haitai",
+    "name": "江西CA海泰用户工具",
+    "archiveEntry": "江西CA海泰用户工具.exe",
+    "installerSha256": "f4876f92bbeae8800e66942ebf5f14a060ab0cde0fcfb298e55de3d810d0c2f0",
+    "automatic": true,
+    "installArgs": [
+      "/S"
+    ],
+    "uninstallArgs": [
+      "/S"
+    ],
+    "productCode": "HaiKey CSP",
+    "detectFile": "%SYSTEMROOT%\\SysWOW64\\GEUU20052.exe",
+    "uninstallFile": "%SYSTEMROOT%\\SysWOW64\\uninst20052.exe",
+    "cleanupDirs": [],
+    "wizard": {
+      "enabled": true,
+      "windowTitles": [
+        "HaiKey",
+        "海泰",
+        "江西CA",
+        "安装",
+        "卸载",
+        "提示",
+        "确认",
+        "WinRAR self-extracting archive"
+      ],
+      "timeoutSeconds": 900,
+      "ignoreProcessNames": [
+        "GEUU20052.exe"
+      ]
+    },
+    "verificationFiles": [
+      "%SYSTEMROOT%\\SysWOW64\\GEUU20052.exe",
+      "%SYSTEMROOT%\\SysWOW64\\GEA20052.dll",
+      "%SYSTEMROOT%\\SysWOW64\\GEC20052.dll",
+      "%SYSTEMROOT%\\SysWOW64\\GER20052.dll",
+      "%SYSTEMROOT%\\SysWOW64\\GECSP20052.dll",
+      "%SYSTEMROOT%\\SysWOW64\\uninst20052.exe",
+      "%SYSTEMROOT%\\System32\\GEUU20052.exe",
+      "%SYSTEMROOT%\\System32\\GEA20052.dll",
+      "%SYSTEMROOT%\\System32\\GEC20052.dll",
+      "%SYSTEMROOT%\\System32\\GER20052.dll",
+      "%SYSTEMROOT%\\System32\\GECSP20052.dll",
+      "%SYSTEMROOT%\\System32\\uninst20052.exe"
+    ],
+    "verificationRegistry": [
+      "HKLM:\\Software\\Microsoft\\Cryptography\\Defaults\\Provider\\HaiTai Cryptographic Service Provider 20052",
+      "HKLM:\\Software\\WOW6432Node\\Microsoft\\Cryptography\\Defaults\\Provider\\HaiTai Cryptographic Service Provider 20052"
+    ]
+  },
+  {
+    "type": "exe",
+    "url": "https://weixin.ncgjj.com.cn:7990/netface/indexue/%E5%BC%80%E5%8F%91%E5%95%86%E5%8F%8A%E5%8D%95%E4%BD%8D%E7%99%BB%E5%BD%95%E6%8C%87%E5%8D%97.zip",
+    "sha256": "38ce5be890dd2983cca9b4c7e73dc381bc21e6084892f658d90fcb67bb1a496e",
+    "archiveEntryEncoding": "gb18030",
+    "installerKind": "",
+    "installDirectory": "",
+    "cleanupRegistry": [],
+    "vendorOnlyCleanup": true,
+    "id": "nc-jit",
+    "name": "JITComVCTK_S2.1.13.4",
+    "archiveEntry": "JITComVCTK_S2.1.13.4.exe",
+    "installerSha256": "99f1763cabcf29ccff9ab5a208ce43e397e906c4c139d49e6be179c6f339f1e5",
+    "automatic": false,
+    "installArgs": [
+      "/SMS"
+    ],
+    "uninstallArgs": [
+      "-runfromtemp",
+      "-l0x0804",
+      "-removeonly"
+    ],
+    "productCode": "{561B362A-7F71-41E5-A52A-97FE8035EB90}",
+    "detectFile": "%PROGRAMFILES(X86)%\\InstallShield Installation Information\\{561B362A-7F71-41E5-A52A-97FE8035EB90}\\setup.exe",
+    "uninstallFile": "%PROGRAMFILES(X86)%\\InstallShield Installation Information\\{561B362A-7F71-41E5-A52A-97FE8035EB90}\\setup.exe",
+    "cleanupDirs": [
+      "%PROGRAMFILES(X86)%\\JIT\\Client",
+      "%PROGRAMFILES(X86)%\\InstallShield Installation Information\\{561B362A-7F71-41E5-A52A-97FE8035EB90}"
+    ],
+    "wizard": {
+      "enabled": true,
+      "windowTitles": [
+        "JIT",
+        "InstallShield",
+        "安装",
+        "卸载",
+        "提示",
+        "确认"
+      ],
+      "timeoutSeconds": 1800,
+      "ignoreProcessNames": [
+        "JITProcessDaemon.exe",
+        "JITVCTK_SHTTP.exe",
+        "JITVCTK_SWS.exe"
+      ]
+    },
+    "verificationFiles": [
+      "%SYSTEMROOT%\\SysWOW64\\JITComVCTK_S.dll",
+      "%SYSTEMROOT%\\SysWOW64\\JITComVCTK64_S.dll",
+      "%SYSTEMROOT%\\SysWOW64\\NPJITVCTK.dll",
+      "%SYSTEMROOT%\\SysWOW64\\NPJITVCTK64.dll",
+      "%SYSTEMROOT%\\System32\\JITComVCTK_S.dll",
+      "%SYSTEMROOT%\\System32\\JITComVCTK64_S.dll",
+      "%SYSTEMROOT%\\System32\\NPJITVCTK.dll",
+      "%SYSTEMROOT%\\System32\\NPJITVCTK64.dll"
+    ]
+  },
+  {
+    "id": "hz-szca",
+    "name": "深圳CA数字证书EKEY管理工具 3.7.8.7",
+    "type": "exe",
+    "url": "http://www.hzzfgjj.cn/ish/SZCASetupTY.exe",
+    "sha256": "5815612cc58671c288d81dc69c215f450a5476ec867bfcfa10dace8e515e1894",
+    "automatic": false,
+    "installerKind": "inno",
+    "installDirectory": "%PROGRAMFILES(X86)%\\SZCA\\SZCA Certificate Management Tool",
+    "installArgs": [
+      "/LANG=chs",
+      "/SP-",
+      "/NORESTART",
+      "/RESTARTEXITCODE=3010"
+    ],
+    "uninstallArgs": [
+      "/VERYSILENT",
+      "/SUPPRESSMSGBOXES",
+      "/NORESTART"
+    ],
+    "uninstallKey": "{6C70595C-EB2D-417F-AE53-A7694AF0686F}_is1",
+    "detectFile": "%PROGRAMFILES(X86)%\\SZCA\\SZCA Certificate Management Tool\\SZCAMonitor.exe",
+    "uninstallFile": "%PROGRAMFILES(X86)%\\SZCA\\SZCA Certificate Management Tool\\unins000.exe",
+    "vendorOnlyCleanup": true,
+    "cleanupDirs": [
+      "%PROGRAMFILES(X86)%\\SZCA\\SZCA Certificate Management Tool",
+      "%LOCALAPPDATA%\\SZCA Certificate Management Tool"
+    ],
+    "cleanupRegistry": [],
+    "wizard": {
+      "enabled": true,
+      "windowTitles": [
+        "深圳CA",
+        "数字证书",
+        "安装",
+        "卸载",
+        "提示",
+        "确认",
+        "Setup",
+        "Uninstall"
+      ],
+      "timeoutSeconds": 1800,
+      "ignoreProcessNames": [
+        "SZCAMonitor.exe",
+        "SZCACertService.exe",
+        "AutoUpdate.exe"
+      ]
+    },
+    "detectSha256": "d4206ae0a99c0b31ae59537ccffc64003650a652db0b82a48242398b522fc9a5",
+    "verificationDirs": [
+      "%PROGRAMFILES(X86)%\\SZCA\\SZCA USBKey Drivers"
+    ],
+    "verificationUninstallKeys": [
+      "{95A50557-3B97-42EE-8081-700570F01449}_is1"
+    ]
+  },
+  {
+    "id": "mz-gdca",
+    "name": "GDCA 数字证书客户端 4.3.3",
+    "type": "exe",
+    "url": "https://www.gdca.com.cn/export/sites/default/customer_service/.content/attachments/downloadfile2023022401-4.3.3.zip",
+    "sha256": "4be2daa8876e9bf0b7262c5c194e708834c9ac5eb0322fd91612664f5550933e",
+    "archiveEntry": "4.3.3.exe",
+    "installerSha256": "0518d067172a45bde41ed45428356267c85f120c5f2389f50ba2d0155934908c",
+    "automatic": false,
+    "installerKind": "inno",
+    "installDirectory": "%PROGRAMFILES(X86)%\\GDCA\\GdcaClient",
+    "installArgs": [
+      "/SP-",
+      "/NORESTART",
+      "/RESTARTEXITCODE=3010"
+    ],
+    "uninstallArgs": [
+      "/NORESTART"
+    ],
+    "uninstallKey": "{41895268-72EE-4F9D-B059-0790A2CE6CDE}_is1",
+    "detectFile": "%PROGRAMFILES(X86)%\\GDCA\\GdcaClient\\DigitalCertManager.exe",
+    "uninstallFile": "%PROGRAMFILES(X86)%\\GDCA\\GdcaClient\\unins000.exe",
+    "vendorOnlyCleanup": true,
+    "cleanupDirs": [
+      "%PROGRAMFILES(X86)%\\GDCA\\GdcaClient"
+    ],
+    "cleanupRegistry": [],
+    "wizard": {
+      "enabled": true,
+      "windowTitles": [
+        "GDCA",
+        "数字证书",
+        "安装",
+        "卸载",
+        "提示",
+        "确认",
+        "Setup",
+        "Uninstall"
+      ],
+      "timeoutSeconds": 1800,
+      "ignoreProcessNames": [
+        "DigitalCertManager.exe",
+        "GDCACertManager.exe",
+        "AppLauncher.exe",
+        "gdca_assistant.exe",
+        "CertUpdate.exe"
+      ]
+    },
+    "expectedDisplayVersion": "4.3.3",
+    "gdcaWizard": true,
+    "verificationDirs": [
+      "%PROGRAMFILES(X86)%\\GDCA\\GdcaMiddleware"
+    ],
+    "verificationUninstallKeys": [
+      "{60E5ED94-D9C1-49DD-92CB-421E5EFD2787}_is1"
+    ]
+  }
+]

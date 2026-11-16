@@ -1,7 +1,7 @@
 {
   "name": "rpa-runtime",
   "productName": "RPA Runtime",
-  "version": "1.2.19",
+  "version": "1.2.45",
   "description": "RPA Runtime — 机器人部署、运行监控与设备运维",
   "private": true,
   "main": "electron/main.js",

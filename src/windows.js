@@ -34,22 +34,39 @@ class Windows {
       throw new Error(`Windows 进程操作失败：${detail ? detail.slice(0, 500) : error.killed ? '操作超时，请检查管理员授权或进程状态' : '请检查程序路径及权限'}`);
     }
   }
-  async launch(file, elevated = false) {
-    const output = await this.powershell(`$p=Start-Process -FilePath ${psQuote(file)} -WorkingDirectory ${psQuote(path.dirname(file))} -WindowStyle Hidden ${elevated ? '-Verb RunAs' : ''} -PassThru; $p.Id`);
+  async launch(file, elevated = false, { useConfiguredDebugToken = false } = {}) {
+    const environment = useConfiguredDebugToken ? '$env:RPA_DEBUG_ACCESS_TOKEN=$null; ' : '';
+    const output = await this.powershell(`${environment}$p=Start-Process -FilePath ${psQuote(file)} -WorkingDirectory ${psQuote(path.dirname(file))} -WindowStyle Hidden ${elevated ? '-Verb RunAs' : ''} -PassThru; $p.Id`);
     return Number(output);
   }
   async start() {
     const script = path.join(this.config.settings.workPath, 'startup.bat');
-    this.launchPid = await this.launch(script, this.config.settings.runAsAdmin);
+    this.launchPid = await this.launch(script, this.config.settings.runAsAdmin, { useConfiguredDebugToken: !!this.config.get?.('rpa.debug.access-token') });
   }
   async inventory() {
     const result = await this.powershell('Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress', this.config.settings.runAsAdmin);
     return result ? [].concat(JSON.parse(result)) : [];
   }
-  async kill(pids) {
+  async kill(pids, { executorOnly = false } = {}) {
     const unique = [...new Set(pids)].filter(pid => Number.isInteger(pid) && pid > 4 && pid !== process.pid);
     if (!unique.length) return;
-    await this.powershell(`foreach($processNumber in @(${unique.join(',')})){ if(Get-Process -Id $processNumber -ErrorAction SilentlyContinue){ Stop-Process -Id $processNumber -Force -ErrorAction Stop } }`, this.config.settings.runAsAdmin);
+    await this.powershell(`$stopDeadline=[DateTime]::UtcNow.AddSeconds(15); foreach($processNumber in @(${unique.join(',')})){
+      $targetProcess=$null
+      try { $targetProcess=Get-Process -Id $processNumber -ErrorAction Stop }
+      catch { if($_.FullyQualifiedErrorId -like 'NoProcessFoundForGivenId*'){continue}; throw }
+      try {
+        ${executorOnly ? "if($targetProcess.ProcessName -notin @('java','javaw','cmd')){continue}" : ''}
+        try { Stop-Process -InputObject $targetProcess -Force -ErrorAction Stop }
+        catch {
+        # A parent may exit with its children between inventory and termination.
+        # Ignore only a confirmed exit; permission and other failures still abort.
+          if(!$targetProcess.HasExited){throw}
+        }
+        $remaining=[Math]::Max(0,[int]($stopDeadline-[DateTime]::UtcNow).TotalMilliseconds)
+        if(!$targetProcess.WaitForExit($remaining)){throw '执行器进程未在15秒内退出，已取消后续操作'}
+      }
+      finally { $targetProcess.Dispose() }
+    }; $true | Out-Null`, this.config.settings.runAsAdmin);
   }
   owned(processes) {
     const root = this.config.settings.workPath.toLowerCase().replace(/[\\/]+$/, '') + '\\';
@@ -70,7 +87,23 @@ class Windows {
     } while (changed);
     return processes.filter(p => found.has(p.ProcessId));
   }
-  async stop() { const list = this.owned(await this.inventory()); await this.kill(list.map(p => p.ProcessId)); this.launchPid = null; }
+  executorProcesses(processes) {
+    const normalize = value => String(value || '').replaceAll('/', '\\').toLowerCase();
+    const root = normalize(this.config.settings.workPath).replace(/\\+$/, '') + '\\';
+    const robotJar = /(?:^|[\\\s"])rpa-robot(?:-[\w.-]+)?\.jar(?=$|[\s"])/;
+    return processes.filter(item => {
+      const command = normalize(item.CommandLine);
+      if (/^javaw?\.exe$/i.test(item.Name)) {
+        return robotJar.test(command) && (normalize(item.ExecutablePath).startsWith(root) || command.includes(root + 'rpa-robot') || (this.launchPid && item.ParentProcessId === this.launchPid));
+      }
+      return item.ProcessId === this.launchPid && /^cmd\.exe$/i.test(item.Name) && command.includes(root + 'startup.bat');
+    });
+  }
+  async stop() {
+    const list = this.executorProcesses(await this.inventory());
+    await this.kill(list.map(process => process.ProcessId), { executorOnly: true });
+    this.launchPid = null;
+  }
   async clearBrowsers() {
     const list = this.owned(await this.inventory()).filter(p => /^(chrome|chromedriver|chromedriver360|IEDriverServer|firefox|geckodriver|360se)\.exe$/i.test(p.Name));
     await this.kill(list.map(p => p.ProcessId));

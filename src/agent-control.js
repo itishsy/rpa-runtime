@@ -2,7 +2,12 @@
 const http=require('node:http');
 const {timingSafeEqual}=require('node:crypto');
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-function summary(app){return {machineCode:app.config.settings.machineCode,executorPort:app.config.settings.port,mode:app.config.settings.executionMode||'production',status:app.runtime.status,takeover:app.config.settings.agentTakeover||null};}
+function summary(app){
+  const platform=app.platforms?.records.find(item=>item.id===app.config.settings.activePlatformId);
+  return {machineCode:app.config.settings.machineCode,executorPort:app.config.settings.port,
+    mode:app.config.settings.executionMode||'production',status:app.runtime.status,takeover:app.config.settings.agentTakeover||null,
+    platformName:platform?.name||platform?.custName||''};
+}
 function createAgentControl(app){
   let server;const pending=new Map();
   const token=()=>String(app.config.get('rpa.debug.access-token')||process.env.RPA_DEBUG_ACCESS_TOKEN||'');

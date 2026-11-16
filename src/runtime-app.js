@@ -3,6 +3,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
+const { randomBytes } = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const AdmZip = require('adm-zip');
 const { Config } = require('./config');
@@ -29,6 +30,7 @@ class RuntimeApp extends EventEmitter {
   async init({ timers = true, autoConnect = true } = {}) {
     this.timersEnabled = timers;
     this.config ||= await new Config(this.userData, this.legacyRoot).init();
+    this.config.safeStorage = this.safeStorage || this.desktop?.safeStorage;
     this.platforms ||= await new PlatformService({ userData: this.userData, safeStorage: this.safeStorage || this.desktop?.safeStorage }).init();
     this.serviceSession = await new ServiceSession(this.config, this.safeStorage || this.desktop?.safeStorage).init();
     if (!this.config.settings.activePlatformId && this.config.executorToken && !this.platforms.records.length) {
@@ -63,10 +65,11 @@ class RuntimeApp extends EventEmitter {
   report(error) { this.lastError = error.message; this.logger.error(error.message); this.publish(); }
   publish() { if (this.runtime && this.updater) this.emit('state', this.snapshot()); }
   snapshot() {
+    const { debugDatabasePasswordEncrypted, ...publicSettings } = this.config.settings;
     const platforms = this.platforms.list().map(item => ({ ...item, current: item.id === this.config.settings.activePlatformId,
       runtimeStatus: item.id === this.config.settings.activePlatformId ? this.runtime.status : 'Inactive' }));
     return {
-      caDrivers: this.ca.list(), version: this.version, settings: { ...this.config.settings }, authenticated: this.authenticated,
+      caDrivers: this.ca.list(), caRefreshing: !!this.caRefreshPromise, version: this.version, settings: { ...publicSettings, debugDatabaseHasPassword: !!debugDatabasePasswordEncrypted }, authenticated: this.authenticated,
       installed: this.installed, busy: this.busy, progress: this.progress,
       status: this.runtime.status, startedAt: this.runtime.startedAt, failures: this.runtime.failures,
       restarts: this.runtime.restarts, connection: this.connection, lastHeartbeat: this.lastHeartbeat,
@@ -81,14 +84,19 @@ class RuntimeApp extends EventEmitter {
       switchingPlatformId: this.switchingPlatformId || ''
     };
   }
-  async refreshCa() { return this.run('检测CA驱动', () => this.ca.refresh()); }
+  refreshCa() {
+    if (this.caRefreshPromise) return this.caRefreshPromise;
+    if (this.busy || this.stopped) return Promise.resolve(this.ca.list());
+    const revision = this.operationRevision || 0;
+    this.caRefreshPromise = this.ca.refresh({ isCurrent: () => !this.busy && !this.stopped && revision === (this.operationRevision || 0) })
+      .finally(() => { this.caRefreshPromise = null; this.publish(); });
+    this.publish();
+    return this.caRefreshPromise;
+  }
   async saveCaCatalog(input) { return this.run('保存CA驱动清单', async () => { await this.ca.save(input); return this.ca.refresh(); }); }
   async caOperate(id, action) {
     if (!['install', 'uninstall'].includes(action)) throw new Error('不支持的CA操作');
     return this.run(action === 'install' ? '安装CA驱动' : '卸载CA驱动', async () => {
-      let alive = false; try { await this.runtime.probe(); alive = true; } catch {}
-      if (alive) throw new Error('机器人服务仍在运行，请先停止机器人');
-      if (this.runtime.desired || this.runtime.status !== 'Closed') throw new Error('请先停止机器人，再安装或卸载CA驱动');
       return this.ca.operate(id, action, progress => { this.progress = progress; this.publish(); });
     });
   }
@@ -99,13 +107,14 @@ class RuntimeApp extends EventEmitter {
   async run(label, operation) {
     if (this.stopped) throw new Error('RPA Runtime 正在退出');
     if (this.busy) throw new Error(`正在${this.busy}，请稍后再试`);
+    this.operationRevision = (this.operationRevision || 0) + 1;
     this.busy = label; this.lastError = ''; this.publish();
     try { return await operation(); }
     catch (error) { this.report(error); throw error; }
     finally { this.busy = ''; this.progress = null; this.publish(); }
   }
   requireAuth() { if (!this.authenticated) throw new Error('请先在设置中配置RPA云后台服务，并通过右上角选择账号'); }
-  requireServiceAuth() { if (!this.serviceAuthenticated) throw new Error('请先在设置中登录客户端服务端'); }
+  requireServiceAuth() { if (!this.serviceAuthenticated) throw new Error('请先在「安装与更新」中登录客户端服务端'); }
   async restoreSessions() {
     if (this.config.settings.activePlatformId) await this.resume().catch(error => this.report(error));
     if (this.config.serviceToken) await this.resumeService().catch(error => this.report(error));
@@ -120,7 +129,7 @@ class RuntimeApp extends EventEmitter {
   }
   async resumeService() {
     return this.run('恢复服务端登录', async () => {
-      if (!this.config.serviceToken) throw new Error('请在设置中登录客户端服务端');
+      if (!this.config.serviceToken) throw new Error('请在「安装与更新」中登录客户端服务端');
       if (!this.config.settings.machineCode) throw new Error('请先填写机器码');
       const checked = await this.api.request('/robot/client/check', { query: { machineCode: this.config.settings.machineCode } });
       if (String(checked) !== '1') throw new Error('客户端服务端未通过本机设备认证');
@@ -200,12 +209,13 @@ class RuntimeApp extends EventEmitter {
   async refreshPlatformStatus() {
     return this.run('刷新运行状态', async () => { await this.pollPlatformRuntime(); return this.snapshot().platforms; });
   }
-  async pollPlatformRuntime() {
+  async pollPlatformRuntime(isCurrent = () => true) {
     if (!this.config.settings.activePlatformId) return;
     try {
       const status = await this.runtime.probe();
+      if (!isCurrent()) return;
       this.runtime.setStatus(status === 1 ? 'Running' : status === 0 ? 'Runnable' : 'New');
-    } catch { this.runtime.setStatus(this.runtime.desired ? 'RobotError' : 'Closed'); }
+    } catch { if (isCurrent()) this.runtime.setStatus(this.runtime.desired ? 'RobotError' : 'Closed'); }
   }
   async activatePlatform(id, { start = true } = {}) {
     if (['Running', 'New', 'Upgrading'].includes(this.runtime.status)) throw new Error('机器人正在执行任务、启动或更新，暂时不能切换平台');
@@ -231,7 +241,7 @@ class RuntimeApp extends EventEmitter {
       });
       await this.config.syncRuntime(); await this.refreshInstalled();
       this.authenticated = true;
-      if (start && this.installed) await this.runtime.start();
+      if (start && this.installed) await this.runtime.start({ waitForReady: true });
       this.runtime.restarts = 0;
       this.logger.info(`执行器平台登录成功：${credentials.name}（${credentials.username || '已有登录'}）`);
     } catch (error) {
@@ -241,7 +251,7 @@ class RuntimeApp extends EventEmitter {
           await this.config.save({ activePlatformId: previous.activePlatformId });
           await this.config.setProperties(Object.fromEntries(PLATFORM_KEYS.map(key => [key, previous.properties[key] ?? null])));
           this.authenticated = previous.authenticated;
-          if (previous.desired && previous.authenticated) await this.runtime.start();
+          if (previous.desired && previous.authenticated) await this.runtime.start({ waitForReady: true });
         } catch (restoreError) {
           this.runtime.setStatus('ClientError');
           throw new Error(`平台切换未完成，运行环境恢复失败，请检查配置和进程状态：${restoreError.message}`);
@@ -250,11 +260,54 @@ class RuntimeApp extends EventEmitter {
       throw error;
     } finally { this.switchingPlatformId = ''; this.publish(); }
   }
+  async readDebugToken() {
+    if (this.config.settings.executionMode !== 'debug') return '';
+    await this.config.reload();
+    return this.config.get('rpa.debug.access-token') || process.env.RPA_DEBUG_ACCESS_TOKEN || '';
+  }
+  async generateDebugCode() {
+    return this.run('重新生成调试令牌', async () => {
+      if (this.config.settings.executionMode !== 'debug') throw new Error('请先保存调试模式');
+      if (this.runtime.status !== 'Closed' || this.runtime.desired) throw new Error('请先停止机器人，再生成调试码');
+      const running = await this.runtime.probe().then(() => true, () => false);
+      if (running) throw new Error('机器人仍在运行，请先停止机器人');
+      const code = randomBytes(24).toString('base64url');
+      await this.config.setProperties({
+        'rpa.debug.access-token': code,
+        'rpa.debug.temporary-token': null,
+        'rpa.debug.temporary-token-expires-at': null
+      });
+      return code;
+    });
+  }
   async saveSettings(patch) {
     return this.run('保存设置', async () => {
+      patch = { ...patch };
+      // Saving the explicit development mode configures its backend database;
+      // users must not have to enable a second, independent switch.
+      if (patch.executionMode === 'development') patch.debugDatabaseEnabled = true;
+      delete patch.executionModeSchema;
+      delete patch.debugDatabasePasswordEncrypted;
+      const password = patch.debugDatabasePassword;
+      const clearPassword = patch.clearDebugDatabasePassword;
+      delete patch.debugDatabasePassword; delete patch.clearDebugDatabasePassword; delete patch.debugDatabaseHasPassword;
+      if (password !== undefined && (typeof password !== 'string' || /[\r\n\0]/.test(password) || password.length > 4096)) throw Error('开发数据库密码格式无效');
+      if (password) {
+        if (!this.config.safeStorage?.isEncryptionAvailable()) throw Error('系统凭据加密不可用，无法保存开发数据库密码');
+        patch.debugDatabasePasswordEncrypted = this.config.safeStorage.encryptString(password).toString('base64');
+      } else if (clearPassword) patch.debugDatabasePasswordEncrypted = '';
+      if (patch.debugDatabaseUrl !== undefined) patch.debugDatabaseUrl = patch.debugDatabaseUrl.trim();
+      if (patch.debugDatabaseUsername !== undefined) patch.debugDatabaseUsername = patch.debugDatabaseUsername.trim();
       await this.config.reload();
       if(patch.agentControlEnabled&&String(this.config.get('rpa.debug.access-token')||process.env.RPA_DEBUG_ACCESS_TOKEN||'').length<16)throw Error('请先配置至少16位的调试令牌，再开启 Agent 接管');
       const critical = ['workPath', 'port'].some(key => key in patch && patch[key] !== this.config.settings[key]);
+      const developmentChanged = ['executionMode','debugDatabaseEnabled','debugDatabaseUrl','debugDatabaseUsername','debugDatabasePasswordEncrypted','debugMountUkey'].some(key => key in patch && patch[key] !== this.config.settings[key]);
+      if (developmentChanged) {
+        if (this.runtime.desired || this.runtime.status !== 'Closed') throw Error('切换运行模式或开发数据库前，请先停止机器人');
+        let alive = false; try { await this.runtime.probe(); alive = true; } catch {}
+        if (alive) throw Error('机器人服务仍在运行，请先停止机器人，再修改开发数据库');
+        patch.agentTakeover = null;
+      }
       const serviceChanged = 'server' in patch && normalizeUrl(patch.server) !== this.config.settings.server;
       const machineChanged = 'machineCode' in patch && patch.machineCode !== this.config.settings.machineCode;
       if (critical && this.runtime.desired) throw new Error('修改工作目录或执行器端口前，请先停止机器人');
@@ -293,9 +346,44 @@ class RuntimeApp extends EventEmitter {
   }
   async control(action) {
     if(action==='production')return this.run('恢复生产模式',async()=>{this.requireAuth();let status;try{status=await this.runtime.probe()}catch(_){status=-1}if(status===1||status===2)throw Error('请先停止调试执行再恢复生产');await this.runtime.stop();await this.config.save({executionMode:'production',agentTakeover:null});await this.runtime.start();});
+    if (action === 'resetEnvironment') {
+      this.requireAuth();
+      return this.run('重置运行环境', () => this.resetEnvironment());
+    }
     if (!['start', 'stop', 'restart', 'clearDriver', 'cleandb'].includes(action)) throw new Error('不支持的机器人操作');
     if (action !== 'stop') this.requireAuth();
     return this.run(({ start: '启动机器人', stop: '停止机器人', restart: '重启机器人', clearDriver: '清理浏览器', cleandb: '清理数据库' })[action], () => this.executeControl(action));
+  }
+  async resetEnvironment() {
+    const root = this.config.settings.workPath;
+    const directories = ['db', 'cache', 'file', 'logs'];
+    for (const directory of directories) await safePath(root, directory);
+
+    await this.runtime.stop();
+    await this.logger.queue;
+
+    async function emptyDirectory(relative) {
+      const directory = await safePath(root, relative);
+      const entries = await fs.readdir(directory, { withFileTypes: true }).catch(error => {
+        if (error.code === 'ENOENT') return [];
+        throw error;
+      });
+      for (const entry of entries) {
+        const child = path.join(relative, entry.name);
+        if (entry.isSymbolicLink()) {
+          // Remove the link itself. The parent was checked; never resolve the target.
+          await fs.unlink(path.join(directory, entry.name));
+        } else if (entry.isDirectory()) {
+          await emptyDirectory(child);
+          await fs.rmdir(await safePath(root, child));
+        } else {
+          await fs.unlink(await safePath(root, child));
+        }
+      }
+    }
+
+    for (const directory of directories) await emptyDirectory(directory);
+    this.logger.recent = [];
   }
   async executeControl(action) {
     if (['start', 'restart'].includes(action) && !this.installed) throw new Error('请先安装机器人运行环境');
@@ -393,17 +481,23 @@ class RuntimeApp extends EventEmitter {
     return `jar=${this.config.get('rpa.robot-version')},exe=${this.version},tpl=${this.config.get('rpa.tpl-version')};${cpus[0]?.model || 'CPU'},${cpus.length}处理器;${usage.toFixed(2)};${(os.totalmem() / 1024 ** 3).toFixed(2)} GB;${((1 - os.freemem() / os.totalmem()) * 100).toFixed(2)}`;
   }
   async healthTick() {
-    if (this.busy || this.stopped) return;
-    return this.run('同步运行状态', async () => {
-      if (this.authenticated) await this.runtime.health();
-      else if (this.config.settings.activePlatformId) await this.pollPlatformRuntime();
+    if (this.busy || this.stopped || this.healthPending) return;
+    this.healthPending = true;
+    const revision = this.operationRevision || 0;
+    const isCurrent = () => !this.busy && !this.stopped && revision === (this.operationRevision || 0);
+    try {
+      if (this.authenticated) await this.runtime.health({ isCurrent, recover: work => this.run('恢复机器人', work) });
+      else if (this.config.settings.activePlatformId) await this.pollPlatformRuntime(isCurrent);
+      if (!isCurrent()) return;
       if (!this.serviceAuthenticated) return;
+      let command;
       try {
-        const command = await this.api.request('/robot/client/heartbeat', { query: { machineCode: this.config.settings.machineCode, status: STATUS[this.runtime.status], info: this.systemInfo() } });
-        this.lastHeartbeat = new Date().toISOString(); this.connection = 'online';
-        if (command && String(command) !== '0') await this.remote(command);
-      } catch (error) { this.connection = 'offline'; throw error; }
-    });
+        command = await this.api.request('/robot/client/heartbeat', { query: { machineCode: this.config.settings.machineCode, status: STATUS[this.runtime.status], info: this.systemInfo() } });
+      } catch (error) { if (isCurrent()) { this.connection = 'offline'; throw error; } return; }
+      if (!isCurrent()) return;
+      this.lastHeartbeat = new Date().toISOString(); this.connection = 'online';
+      if (command && String(command) !== '0') await this.run('执行服务端指令', () => this.remote(command));
+    } finally { this.healthPending = false; this.publish(); }
   }
   startTimers() {
     this.timers.forEach(clearInterval); this.timers = [];
@@ -412,7 +506,7 @@ class RuntimeApp extends EventEmitter {
     };
     every(this.config.settings.healthSeconds, () => this.healthTick());
     every(this.config.settings.updateSeconds, async () => {
-      if (this.config.settings.executionMode==='debug'||this.busy || !this.serviceAuthenticated || !this.config.settings.autoUpdate || ['New', 'Running', 'Upgrading'].includes(this.runtime.status)) return;
+      if (this.config.settings.executionMode !== 'production' || this.busy || !this.serviceAuthenticated || !this.config.settings.autoUpdate || ['New', 'Running', 'Upgrading'].includes(this.runtime.status)) return;
       if (this.updater.clientPending) return this.installClient();
       await this.checkUpdates();
       if (this.updater.available.size) {

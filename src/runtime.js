@@ -16,7 +16,8 @@ class Runtime {
     if (![0, 1, 2].includes(value) || result === '') throw new Error('机器人返回了无法识别的状态');
     return value;
   }
-  async start() {
+  async start({ waitForReady = false, readyTimeoutMs = 60000, readyPollMs = 1000 } = {}) {
+    if (this.config.settings.executionMode === 'production' && !this.config.settings.machineCode) throw new Error('生产模式必须设置机器码，请在常规设置中填写');
     if (!(await exists(await safePath(this.config.settings.workPath, 'startup.bat')))) throw new Error('未找到 startup.bat，请先完成安装');
     if (!this.config.executorToken) throw new Error('请先选择执行器平台账号');
     let alive = false, current = 0;
@@ -26,6 +27,21 @@ class Runtime {
     if (!alive) await this.windows.start();
     this.failures = 0; this.startedAt = Date.now(); this.setStatus(alive ? current === 1 ? 'Running' : 'Runnable' : 'New');
     this.logger.info(alive ? '已连接正在运行的机器人' : '已发送机器人启动请求，等待服务就绪');
+    if (waitForReady) {
+      const deadline = Date.now() + readyTimeoutMs;
+      do {
+        let value;
+        try { value = await this.probe(); } catch {}
+        if (value === 0 || value === 1) {
+          this.setStatus(value === 1 ? 'Running' : 'Runnable');
+          return;
+        }
+        if (Date.now() >= deadline) break;
+        await new Promise(resolve => setTimeout(resolve, Math.min(readyPollMs, deadline - Date.now())));
+      } while (Date.now() <= deadline);
+      await this.stop();
+      throw new Error('执行器启动超时，已停止本次启动，请检查执行器日志');
+    }
   }
   async stop() {
     await this.windows.stop();
@@ -37,18 +53,20 @@ class Runtime {
     this.logger.info('机器人已停止');
   }
   async restart() { await this.stop(); await this.start(); }
-  async health({ allowRecovery = true } = {}) {
+  async health({ allowRecovery = true, isCurrent = () => true, recover = operation => operation() } = {}) {
     if (['Upgrading', 'UpgradeFailed'].includes(this.status)) return;
     if (!this.desired && this.status === 'Closed') return;
     try {
       const value = await this.probe();
+      if (!isCurrent()) return;
       this.failures = 0;
       if (value === 2) {
-        if (allowRecovery && this.desired) { this.logger.info('机器人请求重启'); await this.restart(); }
+        if (allowRecovery && this.desired) { this.logger.info('机器人请求重启'); await recover(() => this.restart()); }
         return;
       }
       this.setStatus(value === 1 ? 'Running' : 'Runnable');
     } catch (error) {
+      if (!isCurrent()) return;
       this.failures++;
       this.setStatus('RobotError');
       if (allowRecovery && this.desired && this.failures >= this.config.settings.failureThreshold) {
@@ -58,7 +76,7 @@ class Runtime {
         } else {
           this.restarts++;
           this.logger.warn(`健康检查连续失败，正在进行第 ${this.restarts} 次自动重启`);
-          await this.restart();
+          await recover(() => this.restart());
         }
       }
       this.changed();

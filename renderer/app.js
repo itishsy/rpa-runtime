@@ -1,7 +1,10 @@
 'use strict';
 
 const api = window.runtime;
-let state, page = 'overview', settingsTab = 'general', paused = false, frozenLogs = [], confirmResolve;
+const modeLabels = { production: '生产模式', debug: '调试模式', development: '开发模式' };
+let state, page = 'overview', settingsTab = 'general', confirmResolve;
+const logSources = { executor: '执行器日志', runtime: 'Runtime 日志' };
+let logView = createLogView('executor');
 const $ = selector => document.querySelector(selector);
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const icons = {
@@ -38,7 +41,7 @@ const titles = { overview: '运行概览', components: '安装与更新', ca: 'C
 function time(value, full = false) { return value ? new Date(value).toLocaleString('zh-CN', full ? { hour12: false } : { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) : '尚未同步'; }
 function duration(value) { if (!value) return '—'; const seconds = Math.max(0, Math.floor((Date.now() - value) / 1000)); return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m ${seconds % 60}s`; }
 function heading(title, description, actions = '') { return `<div class="page-heading"><div><h1>${title}</h1>${description ? `<p>${description}</p>` : ''}</div><div class="heading-actions">${actions}</div></div>`; }
-function notice(scope = 'platform') { return `<div class="auth-notice" data-unauth="${scope}">${icon('shield')}<span>${scope === 'service' ? '在设置中登录客户端服务端，以检测版本、安装更新和发送心跳。' : '在设置中维护RPA云后台服务，并通过右上角选择运行账号。'}</span>${button(scope === 'service' ? 'service-login' : 'account', scope === 'service' ? '服务端登录' : '设置中的RPA云后台服务', '', 'link')}</div><div class="error-strip" id="page-error" role="status" hidden></div>`; }
+function notice(scope = 'platform') { return `<div class="auth-notice" data-unauth="${scope}">${icon('shield')}<span>${scope === 'service' ? '登录客户端服务端后可检测版本、安装更新和发送心跳。' : '在设置中维护RPA云后台服务，并通过右上角选择运行账号。'}</span>${button(scope === 'service' ? 'service-login' : 'account', scope === 'service' ? '服务端登录' : '设置中的RPA云后台服务', '', 'link')}</div><div class="error-strip" id="page-error" role="status" hidden></div>`; }
 function progress() { return '<div class="progress-panel" id="progress-panel" hidden><div class="progress-heading"><strong id="progress-label"></strong><span id="progress-value"></span></div><progress id="progress-bar" max="100"></progress><p>下载与安装期间，请保持 RPA Runtime 开启。</p></div>'; }
 
 const views = {
@@ -46,14 +49,35 @@ const views = {
     <section class="hero" id="robot-hero"><div class="hero-main"><div class="robot-mark">${icon('robot')}</div><div><div class="hero-eyebrow">ROBOT RUNTIME</div><h2><span id="hero-title">机器人已停止</span><span class="tag" id="hero-tag">未运行</span></h2><p class="hero-description" id="hero-description">准备就绪后，启动机器人开始自动化工作。</p></div></div><div class="hero-actions">${button('start', '启动', 'play', 'primary', true)}${button('stop', '停止', 'stop')}${button('restart', '重启', 'refresh', '', true)}</div></section>
     <div class="metrics"><article class="metric"><div class="metric-label">本次运行时长${icon('clock')}</div><div class="metric-value" id="uptime">—</div><div class="metric-note">自最近一次启动开始计时</div></article><article class="metric"><div class="metric-label">最近一次心跳${icon('pulse')}</div><div class="metric-value" id="heartbeat-value">—</div><div class="metric-note" id="heartbeat-note">等待与服务端建立连接</div></article><article class="metric"><div class="metric-label">机器人引擎版本${icon('package')}</div><div class="metric-value" id="engine-version">未安装</div><div class="metric-note"><span data-field="available-count">0</span> 个组件可更新 · ${button('go-components', '管理组件', '', 'link')}</div></article></div>
     <div class="columns"><section class="card"><div class="card-header"><h2>本机环境</h2><span class="tag" id="installed-tag">待安装</span></div><div class="card-body"><dl class="details"><div><dt>机器识别码</dt><dd class="mono" data-field="machine">未设置</dd></div><div><dt>工作目录</dt><dd class="mono" data-field="workpath"></dd></div><div><dt>服务端地址</dt><dd class="mono" data-field="server"></dd></div><div><dt>本机服务端口</dt><dd class="mono" data-field="port">9090</dd></div><div><dt>自动恢复</dt><dd id="recovery-info"></dd></div></dl><div class="quick-links">${button('go-settings', '连接设置', 'settings')}${button('open-logs', '日志目录', 'folder')}</div></div></section><section class="card"><div class="card-header"><h2>最近动态</h2>${button('go-logs', '查看全部', '', 'link')}</div><div class="card-body"><div class="activity" id="activity"></div></div></section></div><div class="bottom-tip">${icon('shield')}状态检测和心跳在后台持续运行，关闭窗口后可通过系统托盘重新打开。</div>`,
-  components: () => `${heading('安装与更新', '统一管理机器人引擎、浏览器与运行依赖。', button('check-updates', '检查更新', 'refresh', '', 'service') + button('apply-updates', '更新可用组件', 'download', 'primary', 'service'))}${notice('service')}${progress()}<div class="client-pending" id="client-pending" hidden><span>RPA Runtime 新版本已下载，安装后将重新启动应用。</span>${button('install-client', '安装并重启运行端', 'download', 'primary', 'service')}</div><div class="install-banner"><span class="icon-tile">${icon('package')}</span><div><h2 id="install-heading">安装机器人运行环境</h2><p>从服务端同步安装清单，部署引擎与所需组件。</p></div>${button('install', '安装运行环境', 'download', 'primary', 'service')}</div><section class="card"><div class="card-header"><h2>运行组件 <span class="muted" id="component-total"></span></h2><span class="sub">上次检查：<span id="checked-time">尚未检查</span></span></div><div class="install-options"><label class="checkbox"><input id="overwrite" type="checkbox">安装时覆盖已有文件</label><label class="checkbox"><input id="install-autostart" type="checkbox" ${state.settings.launchAtLogin ? 'checked' : ''}>开机启动 RPA Runtime</label></div><table class="table"><thead><tr><th>组件名称</th><th>当前版本</th><th>可用版本</th><th>状态</th></tr></thead><tbody id="component-table"></tbody></table></section><div class="bottom-tip">${icon('info')}自动更新会等待机器人空闲。首次安装或修复环境前，请先停止机器人。</div>`,
+  components: () => `${heading('安装与更新', '统一管理机器人引擎、浏览器与运行依赖。', button('check-updates', '检查更新', 'refresh', '', 'service') + button('apply-updates', '更新可用组件', 'download', 'primary', 'service'))}${notice('service')}${clientServiceSettings()}${progress()}<div class="client-pending" id="client-pending" hidden><span>RPA Runtime 新版本已下载，安装后将重新启动应用。</span>${button('install-client', '安装并重启运行端', 'download', 'primary', 'service')}</div><div class="install-banner"><span class="icon-tile">${icon('package')}</span><div><h2 id="install-heading">安装机器人运行环境</h2><p>从服务端同步安装清单，部署引擎与所需组件。</p></div>${button('install', '安装运行环境', 'download', 'primary', 'service')}</div><section class="card"><div class="card-header"><h2>运行组件 <span class="muted" id="component-total"></span></h2><span class="sub">上次检查：<span id="checked-time">尚未检查</span></span></div><div class="install-options"><label class="checkbox"><input id="overwrite" type="checkbox">安装时覆盖已有文件</label><label class="checkbox"><input id="install-autostart" type="checkbox" ${state.settings.launchAtLogin ? 'checked' : ''}>开机启动 RPA Runtime</label></div><table class="table"><thead><tr><th>组件名称</th><th>当前版本</th><th>可用版本</th><th>状态</th></tr></thead><tbody id="component-table"></tbody></table></section><div class="bottom-tip">${icon('info')}自动更新会等待机器人空闲。首次安装或修复环境前，请先停止机器人。</div>`,
   ca: () => caView(),
-  tools: () => `${heading('运维工具', '处理运行环境、诊断日志和本机辅助程序。')}${notice()}<div class="tools-grid"><article class="tool-card"><span class="icon-tile">${icon('globe')}</span><h2>清理浏览器进程</h2><p>清理机器人工作目录下的浏览器与驱动进程。操作时暂停机器人，完成后恢复之前的运行状态。</p>${button('clearDriver', '清理浏览器', 'refresh', '', true)}</article><article class="tool-card"><span class="icon-tile">${icon('trash')}</span><h2>清理历史文件</h2><p>归档客户端日志、移除升级缓存，清理 60 天前的历史文件及 2 天前的 WebDriver 缓存。</p>${button('cleanup', '立即清理', 'trash')}</article><article class="tool-card"><span class="icon-tile">${icon('upload')}</span><h2>上传诊断文件</h2><p>打包工作目录内的单个日志文件并上传至服务端，供管理员定位运行问题。</p><form id="upload-form" class="upload-row"><input name="relativePath" placeholder="例如 logs/robot.log" aria-label="诊断文件相对路径" required><button class="button" type="submit" data-auth="service">上传</button></form></article><article class="tool-card"><span class="icon-tile">${icon('key')}</span><h2>启动 U 盾辅助程序</h2><p>打开本机 U 盾挂载工具。默认使用工作目录下的 usbclient/seebot.exe，可在设置中指定程序。</p>${button('mount-usb', '打开辅助程序', 'key', '', true)}</article><article class="tool-card danger-card"><span class="icon-tile">${icon('cpu')}</span><h2>重置本地数据库</h2><p>停止机器人并删除 db 目录中的数据文件，再恢复之前的运行状态。仅在确认需要重新初始化本机数据时使用。</p>${button('cleandb', '清理数据库文件', 'trash', 'danger', true)}</article><article class="tool-card"><span class="icon-tile">${icon('folder')}</span><h2>打开工作目录</h2><p>查看机器人的运行文件、浏览器环境、流程模板和日志。</p>${button('open-work', '打开文件夹', 'folder')}</article></div>`,
-  logs: () => `${heading('运行日志', '查看客户端事件与操作结果，快速定位运行问题。', button('open-logs', '日志目录', 'folder') + button('export-logs', '导出日志', 'download'))}<section class="card"><div class="log-toolbar"><input id="log-search" type="search" placeholder="搜索日志内容…" aria-label="搜索日志"><select id="log-level" aria-label="日志等级"><option value="all">所有等级</option><option value="info">INFO</option><option value="warn">WARN</option><option value="error">ERROR</option></select>${button('pause-logs', '暂停滚动', 'stop')}</div><div class="log-console" id="log-console" role="log" aria-label="客户端运行日志"></div><div class="log-footer"><span>显示最近 <span id="log-count">0</span> 条事件 · 历史记录保存在 logs/runtime.log</span><span id="log-mode">实时更新</span></div></section><div class="info-chips"><span>INFO 常规运行事件</span><span>WARN 需要留意的状态</span><span>ERROR 执行失败与连接异常</span></div>`,
-  settings: () => `${heading("设置", "配置客户端管理连接、RPA云后台服务及运行策略。")}${settingsTabs()}${settingsTab === "backends" ? backendSettings() : generalSettings()}`
+  tools: () => `${heading('运维工具', '处理运行环境、诊断日志和本机辅助程序。')}${notice()}<div class="tools-grid"><article class="tool-card"><span class="icon-tile">${icon('globe')}</span><h2>清理浏览器进程</h2><p>清理机器人工作目录下的浏览器与驱动进程。操作时暂停机器人，完成后恢复之前的运行状态。</p>${button('clearDriver', '清理浏览器', 'refresh', '', true)}</article><article class="tool-card"><span class="icon-tile">${icon('trash')}</span><h2>清理历史文件</h2><p>归档客户端日志、移除升级缓存，清理 60 天前的历史文件及 2 天前的 WebDriver 缓存。</p>${button('cleanup', '立即清理', 'trash')}</article><article class="tool-card"><span class="icon-tile">${icon('upload')}</span><h2>上传诊断文件</h2><p>打包工作目录内的单个日志文件并上传至服务端，供管理员定位运行问题。</p><form id="upload-form" class="upload-row"><input name="relativePath" placeholder="例如 logs/robot.log" aria-label="诊断文件相对路径" required><button class="button" type="submit" data-auth="service">上传</button></form></article><article class="tool-card"><span class="icon-tile">${icon('key')}</span><h2>启动 U 盾辅助程序</h2><p>打开本机 U 盾挂载工具。默认使用工作目录下的 usbclient/seebot.exe，可在设置中指定程序。</p>${button('mount-usb', '打开辅助程序', 'key', '', true)}</article><article class="tool-card danger-card"><span class="icon-tile">${icon('cpu')}</span><h2>重置运行环境</h2><p>停止机器人并清空 db、cache、file、logs 目录中的所有文件和子目录。仅在确认需要重新初始化本机数据时使用。</p>${button('resetEnvironment', '重置运行环境', 'trash', 'danger', true)}</article><article class="tool-card"><span class="icon-tile">${icon('folder')}</span><h2>打开工作目录</h2><p>查看机器人的运行文件、浏览器环境、流程模板和日志。</p>${button('open-work', '打开文件夹', 'folder')}</article></div>`,
+  logs: () => `${heading('运行日志', '', button('open-logs', '日志目录', 'folder') + button('export-logs', '导出日志', 'download'))}
+    <section class="card logs-card">
+      <div class="log-sources" role="group" aria-label="日志来源">
+        ${Object.entries(logSources).map(([source, label]) => `<button type="button" data-action="log-source" data-source="${source}" aria-pressed="${logView.source === source}">${label}</button>`).join('')}
+      </div>
+      <div class="log-toolbar">
+        <input id="log-search" type="search" placeholder="搜索当前日志…" aria-label="搜索当前日志">
+        <select id="log-level" aria-label="日志等级"><option value="all">所有等级</option><option value="trace">TRACE</option><option value="debug">DEBUG</option><option value="info">INFO</option><option value="warn">WARN</option><option value="error">ERROR</option></select>
+        ${button('pause-logs', '暂停更新', 'stop')}
+      </div>
+      <div class="log-console" id="log-console" role="log" aria-live="off" tabindex="0"></div>
+      <div class="log-footer"><span id="log-summary"></span><span id="log-mode"></span></div>
+    </section>`,
+  settings: () => `${heading('设置', '管理客户端连接、后台账号、开发调试和运行策略。')}${settingsTabs()}
+    <div id="settings-panel" role="tabpanel" aria-labelledby="settings-tab-${settingsTab}">${settingsSections[settingsTab].render()}</div>`
+};
+const settingsSections = {
+  general: { label: '常规设置', render: generalSettings },
+  backends: { label: '后台服务', render: backendSettings },
+  debug: { label: '开发调试', render: debugSettings },
+  policy: { label: '运行策略', render: policySettings }
 };
 function settingsTabs() {
-  return '<div class="settings-tabs" role="tablist" aria-label="设置分类">' + [['general', '常规设置'], ['backends', 'RPA云后台服务']].map(([id, label]) => '<button type="button" role="tab" data-settings-tab="' + id + '" aria-selected="' + (settingsTab === id) + '">' + label + '</button>').join('') + '</div>';
+  return `<div class="settings-tabs" role="tablist" aria-label="设置分类">
+    ${Object.entries(settingsSections).map(([id, { label }]) => `<button type="button" role="tab" id="settings-tab-${id}" data-settings-tab="${id}" aria-controls="settings-panel" aria-selected="${settingsTab === id}">${label}</button>`).join('')}
+  </div>`;
 }
 function backendSettings() {
   return heading('RPA云后台服务', '维护业务服务地址和登录账号；通过右上角切换运行账号。', button('add-platform', '添加服务', 'globe', 'primary')).replace('<h1>', '<h2>').replace('</h1>', '</h2>') + '<section class="card platform-card" id="rpa-backends"><div class="card-header"><h2>服务账号 <span id="platform-total"></span></h2></div><div class="platform-table-wrap"><table class="table platform-table"><thead><tr><th>服务名称 / 地址</th><th>登录账号</th><th>登录状态</th><th>运行状态</th><th>操作</th></tr></thead><tbody id="platform-table"></tbody></table></div><div class="empty" id="platform-empty">尚未配置RPA云后台服务，请添加服务账号。</div><p class="form-description backend-note">切换账号后，服务地址与登录凭据将应用到本机执行器。编辑时密码留空将保留已保存的密码。</p></section>';
@@ -75,13 +99,55 @@ function updateBackendSwitch() {
   $('#backend-switch-submit').disabled = locked || !item;
 }
 
-function generalSettings() { return `<div class="error-strip" id="page-error" role="status" hidden></div><form id="settings-form"><div class="settings-layout"><div><section class="card form-card"><h2>连接与工作目录</h2><p class="form-description">首次启动会尝试读取旧客户端的机器码、服务器和工作目录。</p><div class="form-grid"><label class="full">服务端地址<input name="server" type="url" value="${escapeHtml(state.settings.server)}" required><small>填写完整 API 根地址，例如 https://example.com/api</small></label><label class="full">工作目录<div class="input-action"><input name="workPath" value="${escapeHtml(state.settings.workPath)}" required>${button('pick-directory', '选择目录', 'folder')}</div></label><label>机器识别码<input name="machineCode" value="${escapeHtml(state.settings.machineCode)}" placeholder="请输入服务端分配的机器码" maxlength="128" required></label><label>本机服务端口<input name="port" type="number" min="1024" max="65535" value="${state.settings.port}" required></label></div></section><section class="card form-card"><h2>运行策略</h2><p class="form-description">控制客户端登录、启动及自动维护行为。</p><label>Agent 接管端口<input name="agentControlPort" type="number" min="1024" max="65535" value="${state.settings.agentControlPort || 19090}" required></label><div class="switch-list">${switchField('agentControlEnabled', '允许 Agent 远程接管', '需配置至少16位 rpa.debug.access-token 或 RPA_DEBUG_ACCESS_TOKEN；接管成功后暂停自动任务')}${switchField('autoStart', '登录后自动启动机器人', '环境完整时自动启动，无需手动操作')}${switchField('autoUpdate', '自动检查并安装更新', '机器人空闲时更新运行组件与客户端')}${switchField('launchAtLogin', '开机启动 RPA Runtime', '安装版生效，登录 Windows 后在托盘运行')}${switchField('closeToTray', '关闭窗口时收起到托盘', '继续进行状态检测、心跳和更新')}${switchField('runAsAdmin', '以管理员身份启动机器人', '启动时由 Windows 请求管理员授权')}</div><div class="form-grid"><label>健康检查间隔（秒）<input name="healthSeconds" type="number" min="5" max="300" value="${state.settings.healthSeconds}" required></label><label>版本检查间隔（秒）<input name="updateSeconds" type="number" min="30" max="86400" value="${state.settings.updateSeconds}" required></label><label>连续失败多少次后重启<input name="failureThreshold" type="number" min="1" max="100" value="${state.settings.failureThreshold}" required></label><label>自动重启次数上限<input name="maxRestarts" type="number" min="0" max="100" value="${state.settings.maxRestarts}" required></label><label class="full">U 盾辅助程序（可选）<div class="input-action"><input name="usbExecutable" value="${escapeHtml(state.settings.usbExecutable)}" placeholder="默认：工作目录/usbclient/seebot.exe">${button('pick-executable', '选择程序', 'folder')}</div></label></div></section><div class="form-actions"><button class="button primary" type="submit" id="save-settings">保存设置</button></div></div><aside class="card note-card"><h3>配置说明</h3><p>更换服务器、工作目录、端口或机器码前，请先停止机器人。保存后需重新认证。</p><p>机器人共享配置写入工作目录的 <code>application.properties</code>。</p><p>RPA Runtime 设置保存在当前 Windows 用户的应用数据目录。</p><h3>关于 RPA Runtime</h3><p>RPA Runtime<br><span data-field="app-version"></span><br>Windows 桌面客户端</p></aside></div></form>`; }
+function settingsForm(content, note = '') {
+  return `<div class="error-strip" id="page-error" role="status" hidden></div>
+    <form id="settings-form"><div class="settings-layout${note ? '' : ' single-column'}"><div>
+      ${content}
+      <div class="form-actions"><button class="button primary" type="submit" id="save-settings">保存设置</button></div>
+    </div>${note}</div></form>`;
+}
+function clientServiceSettings() {
+  return `<details class="card form-card client-service-settings">
+    <summary>客户端服务端设置</summary>
+    <form id="settings-form">
+      <label>客户端服务端地址<input name="server" type="url" value="${escapeHtml(state.settings.server)}" required></label>
+      <div class="form-actions">
+        <span class="muted" data-field="service-session"></span>
+        ${button('service-logout', '退出服务端', '', 'link')}
+        <button class="button primary" type="submit" id="save-settings">保存地址</button>
+      </div>
+    </form>
+  </details>`;
+}
+function generalSettings() {
+  return settingsForm(`<section class="card form-card"><h2>连接与工作目录</h2><p class="form-description">首次启动会尝试读取旧客户端的机器码、服务器和工作目录。</p><div class="form-grid"><div class="full service-session-row">
+  <div><strong>当前后台服务</strong><small id="current-backend-summary"></small></div>
+  ${button("add-current-backend", "添加云后台服务", "", "link")}
+</div><label class="full">工作目录<div class="input-action"><input name="workPath" value="${escapeHtml(state.settings.workPath)}" required>${button('pick-directory', '选择目录', 'folder')}</div></label><label>机器识别码<input name="machineCode" value="${escapeHtml(state.settings.machineCode)}" placeholder="请输入服务端分配的机器码" maxlength="128" ${state.settings.executionMode === "production" ? "required" : ""}></label><label>本机服务端口<input name="port" type="number" min="1024" max="65535" value="${state.settings.port}" required></label></div></section>`, `<aside class="card note-card"><h3>配置说明</h3><p>云后台账号在「后台服务」中维护。修改工作目录或执行器端口前，请先停止机器人。</p><p>机器人共享配置写入工作目录的 <code>application.properties</code>。</p><p>RPA Runtime 设置保存在当前 Windows 用户的应用数据目录。</p><h3>关于 RPA Runtime</h3><p>RPA Runtime<br><span data-field="app-version"></span><br>Windows 桌面客户端</p></aside>`);
+}
+function debugSettings() {
+  return settingsForm(`<section class="card form-card"><h2>开发调试</h2><p class="form-description">切换模式或数据库前请先停止机器人，保存后下次启动生效。</p><div class="form-grid"><label class="full">运行模式<select name="executionMode">${Object.entries(modeLabels).map(([mode, label]) => `<option value="${mode}" ${state.settings.executionMode === mode ? "selected" : ""}>${label}</option>`).join("")}</select></label></div><p id="production-mode-hint" class="form-description" ${state.settings.executionMode === "production" ? "" : "hidden"}>自动任务和自动同步已开启。请在常规设置中填写机器码。</p>
+<div id="temporary-debug-code" ${state.settings.executionMode === "debug" ? "" : "hidden"}>
+  <p class="form-description">调试令牌长期有效，可填入 IDE 的执行器连接设置。停止执行器后可重新生成，新令牌在下次启动时生效。</p>
+  <label for="debug-code-value">当前调试令牌</label>
+  <div class="input-action">
+    <input id="debug-code-value" placeholder="尚未生成" readonly>
+    ${button('copy-debug-token', '复制', '')}
+    ${button('generate-debug-code', '重新生成', 'key')}
+  </div>
+</div>
+<div id="debug-database-fields" ${state.settings.executionMode === "development" ? "" : "hidden"}>${switchField('debugMountUkey', '运行时挂载UKey', '开启后，开发调试流程允许CA激活、USB端口控制和点按器操作；需配套新版执行器，保存后重启机器人生效。')}<p class="form-description">开发调试使用下方后台MySQL数据库，保存后写入JAR同目录的 application.properties，并启用 developer.mysql.activated=on。</p><div class="form-grid"><label class="full">数据库连接<input name="debugDatabaseUrl" value="${escapeHtml(state.settings.debugDatabaseUrl || '')}" placeholder="jdbc:mysql://127.0.0.1:3306/rpa_robot?serverTimezone=Asia/Shanghai"><small>填写MySQL JDBC地址，包含数据库名称。</small></label><label>数据库账号<input name="debugDatabaseUsername" autocomplete="off" value="${escapeHtml(state.settings.debugDatabaseUsername || '')}"></label><label>数据库密码<input name="debugDatabasePassword" type="password" autocomplete="new-password" placeholder="${state.settings.debugDatabaseHasPassword ? '已保存，留空不修改' : '可为空'}"></label><label class="checkbox full"><input name="clearDebugDatabasePassword" type="checkbox">清除已保存的数据库密码</label></div></div></section>`);
+}
+function policySettings() {
+  return settingsForm(`<section class="card form-card"><h2>运行策略</h2><p class="form-description">控制客户端登录、启动及自动维护行为。</p><label>Agent 接管端口<input name="agentControlPort" type="number" min="1024" max="65535" value="${state.settings.agentControlPort || 19090}" required></label><div class="switch-list">${switchField('agentControlEnabled', '允许 Agent 远程接管', '需配置至少16位 rpa.debug.access-token 或 RPA_DEBUG_ACCESS_TOKEN；接管成功后暂停自动任务')}${switchField('autoStart', '登录后自动启动机器人', '环境完整时自动启动，无需手动操作')}${switchField('autoUpdate', '自动检查并安装更新', '机器人空闲时更新运行组件与客户端')}${switchField('launchAtLogin', '开机启动 RPA Runtime', '安装版生效，登录 Windows 后在托盘运行')}${switchField('closeToTray', '关闭窗口时收起到托盘', '继续进行状态检测、心跳和更新')}${switchField('runAsAdmin', '以管理员身份启动机器人', '启动时由 Windows 请求管理员授权')}</div><div class="form-grid"><label>健康检查间隔（秒）<input name="healthSeconds" type="number" min="5" max="300" value="${state.settings.healthSeconds}" required></label><label>版本检查间隔（秒）<input name="updateSeconds" type="number" min="30" max="86400" value="${state.settings.updateSeconds}" required></label><label>连续失败多少次后重启<input name="failureThreshold" type="number" min="1" max="100" value="${state.settings.failureThreshold}" required></label><label>自动重启次数上限<input name="maxRestarts" type="number" min="0" max="100" value="${state.settings.maxRestarts}" required></label><label class="full">U 盾辅助程序（可选）<div class="input-action"><input name="usbExecutable" value="${escapeHtml(state.settings.usbExecutable)}" placeholder="默认：工作目录/usbclient/seebot.exe">${button('pick-executable', '选择程序', 'folder')}</div></label></div></section>`);
+}
 
 function switchField(name, label, hint) { return `<div class="switch-row"><label for="setting-${name}">${label}<small>${hint}</small></label><input class="switch" type="checkbox" role="switch" id="setting-${name}" name="${name}" ${state.settings[name] ? 'checked' : ''} aria-label="${label}"></div>`; }
 
 function navigate(next) {
   if (next !== 'settings') $('#platform-dialog').close();
   page = next;
+  if (page === 'logs') logView = createLogView(logView.source);
   $('#content').innerHTML = views[page]();
   if (page === 'overview') {
     $('.heading-actions').insertAdjacentHTML('afterbegin', button('refresh-platforms', '刷新状态', 'refresh'));
@@ -89,26 +155,40 @@ function navigate(next) {
     context.innerHTML = `${icon('globe')}<span>RPA云后台服务：<strong data-field="current-platform">未选择</strong></span><span class="mono" data-field="current-username"></span>`;
     $('#robot-hero').before(context);
   }
-  if (page === 'settings' && settingsTab === 'general') {
-    const label = $('#settings-form [name="server"]').closest('label');
-    label.firstChild.textContent = '客户端服务端地址';
-    label.querySelector('small').textContent = '用于版本检测、升级与客户端心跳。执行器业务连接在设置中的RPA云后台服务中配置。';
-    const session = document.createElement('div'); session.className = 'full service-session-row';
-    session.innerHTML = `<div><strong>客户端服务端认证</strong><small data-field="service-session">未登录</small></div>${button('service-login', '登录服务端', 'shield')}${button('service-logout', '退出', '', 'link')}`;
-    label.after(session);
-    $('.note-card p').textContent = '服务端连接用于版本升级和心跳；执行器业务连接由设置中的RPA云后台服务维护。修改工作目录或执行器端口前，请先停止机器人。';
-  }
   $('#breadcrumb').textContent = titles[page];
   document.querySelectorAll('[data-page]').forEach(node => { node.classList.toggle('active', node.dataset.page === page); node.setAttribute('aria-current', node.dataset.page === page ? 'page' : 'false'); });
   $('#content').scrollTop = 0;
   update();
+  void refreshDebugToken().catch(error => toast(error.message, true));
+  if (page === 'logs') { renderLogs(); void refreshLogs(); }
+}
+async function refreshDebugToken() {
+  const input = $('#debug-code-value');
+  if (!input) return;
+  const token = await api.readDebugToken();
+  if (input.isConnected) {
+    input.value = token;
+    $('[data-action="copy-debug-token"]').disabled = !token;
+  }
 }
 function update() {
-  const productionButton=document.querySelector('[data-action=production]');if(productionButton)productionButton.hidden=state.settings.executionMode!=='debug';
+  const productionButton=document.querySelector('[data-action=production]');if(productionButton)productionButton.hidden=state.settings.executionMode==='production';
   const s = state.settings;
+  const databasePassword = document.querySelector('#settings-form [name="debugDatabasePassword"]');
+  if (databasePassword) databasePassword.placeholder = s.debugDatabaseHasPassword ? '已保存，留空不修改' : '可为空';
   const count = state.components.filter(item => item.available).length;
   const fields = { 'machine-short': s.machineCode || '尚未配置机器码', machine: s.machineCode || '未设置', workpath: s.workPath, server: s.server, port: String(s.port), endpoint: `127.0.0.1:${s.port}`, interval: `每 ${s.healthSeconds} 秒检查状态`, 'app-version': `v${state.version}`, account: state.currentPlatform ? `${state.currentPlatform.username || state.currentPlatform.name}${state.authenticated ? '' : ' · 待登录'}` : '选择服务账号', 'available-count': String(count), 'current-platform': state.currentPlatform?.name || '未选择', 'current-username': state.currentPlatform?.username || '', 'service-session': state.serviceAuthenticated ? `已登录：${state.serviceSession.username}` : '未登录客户端服务端' };
   document.querySelectorAll('[data-field]').forEach(node => { node.textContent = fields[node.dataset.field] ?? ''; node.title = node.textContent; });
+  const backendSummary = $('#current-backend-summary');
+  if (backendSummary) {
+    const current = state.currentPlatform;
+    backendSummary.textContent = current
+      ? [current.name, current.username, current.url, state.authenticated ? '已登录' : '未登录'].filter(Boolean).join(' · ')
+      : '尚未选择云后台服务';
+    const addBackend = $('[data-action="add-current-backend"]');
+    addBackend.hidden = !!current && state.authenticated;
+    addBackend.disabled = !!state.busy;
+  }
   const connection = $('#connection');
   connection.className = `connection-pill ${state.connection}`;
   connection.querySelector('span').textContent = ({ online: '服务端已连接', offline: '服务端连接中断', unknown: '等待连接' })[state.connection];
@@ -119,7 +199,13 @@ function update() {
   document.querySelectorAll('[data-action="service-logout"]').forEach(node => { node.disabled = !!state.busy || !state.serviceSession.hasToken; });
   const pageError = $('#page-error'); if (pageError) { pageError.hidden = !state.lastError; pageError.textContent = state.lastError; }
   const operationalBusy = state.busy && state.busy !== '同步运行状态';
-  $('#footer-state').textContent = state.busy ? `正在${state.busy}…` : (s.executionMode==='debug'?'Agent 调试模式 · ':'')+statusLabels[state.status];
+  $('[data-field="execution-mode"]').textContent = modeLabels[s.executionMode];
+  $('[data-field="machine-short"]').hidden = s.executionMode !== 'production';
+  $('#footer-state').textContent = state.busy ? `正在${state.busy}…` : statusLabels[state.status];
+  const generateCode = $('[data-action="generate-debug-code"]');
+  if (generateCode) generateCode.disabled = s.executionMode !== 'debug' || !!state.busy || state.status !== 'Closed';
+  const copyToken = $('[data-action="copy-debug-token"]');
+  if (copyToken) copyToken.disabled = s.executionMode !== 'debug' || !$('#debug-code-value').value;
   $('#footer-dot').className = `dot ${['Runnable', 'Running'].includes(state.status) ? 'green' : /Error|Failed/.test(state.status) ? 'red' : ''}`;
   for (const id of ['save-settings', 'login-submit', 'platform-save']) { const node = $(`#${id}`); if (node) node.disabled = !!operationalBusy; }
   for (const node of document.querySelectorAll('[data-action="add-platform"],[data-action="refresh-platforms"]')) node.disabled = !!state.busy;
@@ -133,19 +219,22 @@ function update() {
     panel.hidden = !state.progress;
     if (state.progress) {
       const p = state.progress;
-      $('#progress-label').textContent = `${({ install: '正在安装', download: '正在下载', verify: '正在校验本地缓存', cache: '正在使用本地缓存', extract: '正在解压本地安装包' })[p.stage] || '正在处理'} ${p.component}`;
+      $('#progress-label').textContent = `${({ install: '正在安装', download: '正在下载', retry: '正在重试下载', verify: '正在校验本地缓存', cache: '正在使用本地缓存', extract: '正在解压本地安装包' })[p.stage] || '正在处理'} ${p.component}`;
       const percentage = p.total ? Math.min(100, Math.round((p.received || 0) / p.total * 100)) : null;
       $('#progress-value').textContent = percentage === null ? '准备中…' : `${percentage}%`;
       if (percentage === null) $('#progress-bar').removeAttribute('value'); else $('#progress-bar').value = percentage;
     }
   }
   if (page === 'overview') {
+    $('.page-heading h1').textContent = state.currentPlatform?.name || titles.overview;
     const ready = state.status === 'Runnable'; const running = state.status === 'Running';
     $('#robot-hero').className = `hero ${ready ? 'ready' : running ? 'running' : /Error|Failed/.test(state.status) ? 'error' : ''}`;
-    $('#hero-title').textContent = s.executionMode==='debug'?'Agent 调试模式':statusLabels[state.status];
+    $('#hero-title').textContent = statusLabels[state.status];
     $('#hero-tag').className = `tag ${ready ? 'green' : running ? 'blue' : ''}`;
     $('#hero-tag').textContent = ready ? '健康' : running ? '执行中' : state.status === 'Closed' ? '未运行' : '检测中';
-    $('#hero-description').textContent = !state.authenticated ? '先配置连接并登录，连接你的 RPA 工作空间。' : !state.installed ? '本机尚未完成部署，请先安装机器人运行环境。' : ({ Runnable: '机器人运行正常，正在等待自动化任务。', Running: '自动化任务正在执行，完成后可进行组件更新。', New: '正在等待本机机器人服务响应，请稍候。', Closed: '运行环境已就绪，可随时启动机器人。', RobotError: '无法连接机器人服务，正在按策略检查并尝试恢复。', UpgradeFailed: '更新未完成，请查看日志后重新更新。', Upgrading: '正在安装最新组件，完成后恢复机器人运行。' })[state.status] || '请查看运行日志了解详细状态。';
+    const mode = s.executionMode === 'production' ? '' : modeLabels[s.executionMode];
+    const description = !state.authenticated ? '先配置连接并登录，连接你的 RPA 工作空间。' : !state.installed ? '本机尚未完成部署，请先安装机器人运行环境。' : ({ Runnable: mode ? '正在等待自动化任务。' : '机器人运行正常，正在等待自动化任务。', Running: '自动化任务正在执行，完成后可进行组件更新。', New: '正在等待本机机器人服务响应，请稍候。', Closed: '运行环境已就绪，可随时启动机器人。', RobotError: '无法连接机器人服务，正在按策略检查并尝试恢复。', UpgradeFailed: '更新未完成，请查看日志后重新更新。', Upgrading: '正在安装最新组件，完成后恢复机器人运行。' })[state.status] || '请查看运行日志了解详细状态。';
+    $('#hero-description').textContent = (mode ? mode + '，' : '') + description;
 
 
     $('#uptime').textContent = duration(state.startedAt);
@@ -165,7 +254,6 @@ function update() {
     $('[data-action="apply-updates"]').disabled = !state.serviceAuthenticated || !!state.busy || ['New', 'Running', 'Upgrading'].includes(state.status);
   }
   if (page === 'ca') renderCa();
-  if (page === 'logs') renderLogs();
   if (page === 'settings' && settingsTab === 'backends') renderPlatforms();
 }
 function renderPlatforms() {
@@ -200,15 +288,46 @@ function openPlatform(id) {
   $('#platform-dialog-title').textContent = item ? '编辑RPA云后台服务' : '添加RPA云后台服务';
   $('#platform-form-error').textContent = ''; $('#platform-dialog').showModal();
 }
+function createLogView(source) {
+  return { source, snapshot: null, paused: false, pending: false, error: '', markup: '' };
+}
+async function refreshLogs() {
+  const view = logView;
+  if (page !== 'logs' || view.paused || view.pending) return;
+  view.pending = true;
+  try {
+    const snapshot = await api.readLogs(view.source);
+    if (!view.paused) { view.snapshot = snapshot; view.error = ''; }
+  } catch (error) {
+    if (!view.paused) view.error = error.message;
+  } finally {
+    view.pending = false;
+    if (page === 'logs' && logView === view) renderLogs();
+  }
+}
 function renderLogs() {
-  const query = ($('#log-search')?.value || '').toLowerCase(); const level = $('#log-level')?.value || 'all';
-  const logs = (paused ? frozenLogs : state.logs).filter(item => (level === 'all' || level === item.level) && item.message.toLowerCase().includes(query));
-  const output = $('#log-console'); if (!output) return;
-  const atBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 50;
-  output.innerHTML = logs.map(item => `<div class="log-line ${item.level}"><time>${escapeHtml(time(item.time))}</time><span class="level">${item.level.toUpperCase()}</span><span class="message">${escapeHtml(item.message)}</span></div>`).join('') || '<div class="empty">没有匹配的日志</div>';
-  $('#log-count').textContent = logs.length;
-  $('#log-mode').textContent = paused ? '已暂停' : '实时更新';
-  if (!paused && atBottom) output.scrollTop = output.scrollHeight;
+  const output = $('#log-console');
+  if (!output) return;
+  const { source, snapshot, error, paused } = logView;
+  const query = $('#log-search').value.trim().toLowerCase();
+  const level = $('#log-level').value;
+  const entries = snapshot?.entries || [];
+  const visible = entries.filter(item => (level === 'all' || level === item.level) && `${item.time} ${item.level} ${item.message}`.toLowerCase().includes(query));
+  const empty = error ? `读取日志失败：${error}` : !snapshot ? '正在读取日志…' : !entries.length ? '暂无日志' : '没有匹配的日志';
+  const markup = visible.map(item => {
+    const date = item.time ? source === 'runtime' ? time(item.time, true) : item.time : '';
+    return `<div class="log-line ${escapeHtml(item.level)}"><time title="${escapeHtml(date)}">${escapeHtml(date)}</time><span class="level">${escapeHtml(item.level.toUpperCase())}</span><span class="message">${escapeHtml(item.message)}</span></div>`;
+  }).join('') || `<div class="empty">${escapeHtml(empty)}</div>`;
+  if (markup !== logView.markup) {
+    const atBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 50;
+    output.innerHTML = markup;
+    logView.markup = markup;
+    if (!paused && atBottom) output.scrollTop = output.scrollHeight;
+  }
+  output.setAttribute('aria-label', logSources[source]);
+  $('[data-action="export-logs"]').disabled = !snapshot?.filename || !!error;
+  $('#log-summary').textContent = snapshot?.filename ? `logs/${snapshot.filename} · 显示 ${visible.length} / ${entries.length} 条` : '';
+  $('#log-mode').textContent = paused ? '已暂停' : error ? '读取失败' : '实时更新';
 }
 function toast(message, error = false) {
   const node = document.createElement('div'); node.className = `toast ${error ? 'error' : ''}`; node.textContent = message;
@@ -227,12 +346,18 @@ document.addEventListener('click', async event => {
   const target = event.target.closest('[data-action]'); if (!target || target.disabled) return;
   const action = target.dataset.action;
   try {
+    if (action === 'go-logs') logView = createLogView('runtime');
     if (action.startsWith('go-')) return navigate(action.slice(3));
     if (action === 'close-backend-switch') $('#backend-switch-dialog').close();
     else if (action === 'manage-backends') { $('#backend-switch-dialog').close(); settingsTab = 'backends'; navigate('settings'); }
     else if (action === 'account') {
       navigate('overview'); openBackendSwitch();
     } else if (action === 'add-platform') openPlatform();
+    else if (action === 'add-current-backend') {
+      settingsTab = 'backends';
+      navigate('settings');
+      openPlatform();
+    }
     else if (action === 'edit-platform') openPlatform(target.dataset.id);
     else if (action === 'close-platform') { $('#platform-dialog').close(); $('#platform-form').reset(); }
     else if (action === 'login-platform') { await api.loginPlatform(target.dataset.id); toast('账号登录已完成'); }
@@ -248,10 +373,10 @@ document.addEventListener('click', async event => {
       await api.logoutService(); toast('已退出客户端服务端登录');
     } else if (action === 'close-login') $('#login-dialog').close();
     else if (action === 'login-settings') { $('#login-dialog').close(); settingsTab = 'general'; navigate('settings'); }
-    else if (['start', 'stop', 'restart', 'clearDriver', 'cleandb','production'].includes(action)) {
-      if (action === 'cleandb' && !await confirm('清理本地数据库', '将删除工作目录 db 文件夹中的数据文件，此操作无法撤销。机器人会先停止，清理后恢复之前的运行状态。')) return;
+    else if (['start', 'stop', 'restart', 'clearDriver', 'resetEnvironment', 'production'].includes(action)) {
+      if (action === 'resetEnvironment' && !await confirm('重置运行环境', '机器人将停止。db、cache、file、logs 下的所有文件和子目录将被删除，且无法恢复。仅在确认需要重新初始化本机数据时继续。')) return;
       if (action === 'clearDriver' && !await confirm('清理浏览器进程', '机器人将暂停，浏览器及驱动进程会被关闭。完成后恢复之前的运行状态。')) return;
-      await api.control(action); toast('操作已完成');
+      await api.control(action); toast(action === 'resetEnvironment' ? '运行环境已重置，机器人已停止' : '操作已完成');
     } else if (action === 'install') {
       if (!await confirm('安装机器人运行环境', $('#overwrite').checked ? '将下载并覆盖运行文件，请确认机器人已停止。' : '将从服务端下载缺少的运行组件，请确认机器人已停止。')) return;
       await api.install({ overwrite: $('#overwrite').checked, launchAtLogin: $('#install-autostart').checked }); toast('运行环境安装完成');
@@ -262,10 +387,29 @@ document.addEventListener('click', async event => {
     else if (action === 'mount-usb') { await api.mountUsb(); toast('已启动 U 盾辅助程序'); }
     else if (action === 'open-work') await api.openFolder('work');
     else if (action === 'open-logs') await api.openFolder('logs');
-    else if (action === 'export-logs') { const file = await api.exportLogs(); if (file) toast('日志已导出'); }
+    else if (action === 'export-logs') { const file = await api.exportLogs(logView.source, logView.snapshot?.filename); if (file) toast('日志已导出'); }
+    else if (action === 'log-source' && target.dataset.source !== logView.source) {
+      logView = createLogView(target.dataset.source);
+      document.querySelectorAll('[data-action="log-source"]').forEach(node => node.setAttribute('aria-pressed', node === target));
+      $('[data-action="pause-logs"]').innerHTML = icon('stop') + '暂停更新';
+      renderLogs(); void refreshLogs();
+    }
+    else if (action === 'generate-debug-code') {
+      await api.generateDebugCode();
+      await refreshDebugToken();
+      toast('调试令牌已重新生成');
+    }
+    else if (action === 'copy-debug-token') {
+      await api.copyDebugToken();
+      toast('调试令牌已复制');
+    }
     else if (action === 'pick-directory') { const folder = await api.pickDirectory(); if (folder) $('#settings-form [name="workPath"]').value = folder; }
     else if (action === 'pick-executable') { const file = await api.pickExecutable(); if (file) $('#settings-form [name="usbExecutable"]').value = file; }
-    else if (action === 'pause-logs') { paused = !paused; frozenLogs = [...state.logs]; target.innerHTML = icon(paused ? 'play' : 'stop') + (paused ? '继续更新' : '暂停滚动'); renderLogs(); }
+    else if (action === 'pause-logs') {
+      logView.paused = !logView.paused;
+      target.innerHTML = icon(logView.paused ? 'play' : 'stop') + (logView.paused ? '继续更新' : '暂停更新');
+      renderLogs(); void refreshLogs();
+    }
   } catch (error) { toast(error.message, true); }
 });
 document.addEventListener('submit', async event => {
@@ -297,9 +441,23 @@ document.addEventListener('submit', async event => {
       finally { $('#platform-save').disabled = false; }
     } else if (form.id === 'settings-form') {
       const data = Object.fromEntries(new FormData(form));
-      for (const key of ['port', 'healthSeconds', 'updateSeconds', 'failureThreshold', 'maxRestarts','agentControlPort']) data[key] = Number(data[key]);
-      for (const key of ['autoStart', 'autoUpdate', 'launchAtLogin', 'closeToTray', 'runAsAdmin','agentControlEnabled']) data[key] = form.elements[key].checked;
-      await api.saveSettings(data); toast('设置已保存');
+      for (const key of ['port', 'healthSeconds', 'updateSeconds', 'failureThreshold', 'maxRestarts', 'agentControlPort']) {
+        if (Object.hasOwn(data, key)) data[key] = Number(data[key]);
+      }
+      for (const key of ['autoStart', 'autoUpdate', 'launchAtLogin', 'closeToTray', 'runAsAdmin', 'agentControlEnabled', 'debugMountUkey', 'clearDebugDatabasePassword']) {
+        const checkbox = form.elements.namedItem(key);
+        if (checkbox) data[key] = checkbox.checked;
+      }
+      if (data.executionMode && data.executionMode !== 'development') {
+        for (const key of ['debugDatabaseUrl', 'debugDatabaseUsername', 'debugDatabasePassword', 'debugMountUkey', 'clearDebugDatabasePassword']) delete data[key];
+      }
+      await api.saveSettings(data);
+      if (data.executionMode) await refreshDebugToken();
+      if (form.elements.debugDatabasePassword) {
+        form.elements.debugDatabasePassword.value = '';
+        form.elements.clearDebugDatabasePassword.checked = false;
+      }
+      toast('设置已保存');
     } else if (form.id === 'upload-form') { await api.uploadFile(new FormData(form).get('relativePath')); toast('诊断文件已上传'); }
   } catch (error) { toast(error.message, true); }
 });
@@ -307,5 +465,8 @@ document.addEventListener('input', event => { if (event.target.id === 'log-searc
 document.addEventListener('change', event => { if (event.target.id === 'log-level') renderLogs(); if (event.target.name === 'backendId') updateBackendSwitch(); if (event.target.name === 'deploymentType') updateDeploymentAddress(); });
 decorate();
 api.onState(next => { state = next; update(); });
+setInterval(() => { if (!document.hidden) void refreshLogs(); }, 2000);
 api.state().then(initial => { state = initial; navigate('overview'); }).catch(error => { $('#content').textContent = `无法加载运行环境：${error.message}`; });
 setInterval(() => { if (state && page === 'overview' && $('#uptime')) $('#uptime').textContent = duration(state.startedAt); }, 1000);
+
+document.addEventListener('change', event => { if (event.target.matches('#settings-form [name="executionMode"]')) { $('#debug-database-fields').hidden = event.target.value !== 'development'; $('#temporary-debug-code').hidden = event.target.value !== 'debug'; $('#production-mode-hint').hidden = event.target.value !== 'production'; } });

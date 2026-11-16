@@ -1,7 +1,7 @@
 'use strict';
 
 const { contextBridge, ipcRenderer } = require('electron');
-const methods = ['state', 'login', 'logout', 'logoutService', 'saveSettings', 'install', 'control', 'checkUpdates', 'applyUpdates', 'installClient', 'mountUsb', 'uploadFile', 'maintenance', 'pickDirectory', 'pickExecutable', 'openFolder', 'exportLogs', 'window', 'savePlatforms', 'removePlatform', 'loginPlatform', 'switchPlatform', 'refreshPlatformStatus', 'refreshCa', 'caOperate', 'importCaCatalog', 'exportCaCatalog', 'openCaDownload'];
+const methods = ['state', 'login', 'logout', 'logoutService', 'saveSettings', 'generateDebugCode', 'readDebugToken', 'copyDebugToken', 'install', 'control', 'checkUpdates', 'applyUpdates', 'installClient', 'mountUsb', 'uploadFile', 'maintenance', 'pickDirectory', 'pickExecutable', 'openFolder', 'readLogs', 'exportLogs', 'window', 'savePlatforms', 'removePlatform', 'loginPlatform', 'switchPlatform', 'refreshPlatformStatus', 'refreshCa', 'caOperate', 'importCaCatalog', 'exportCaCatalog', 'openCaDownload'];
 const api = {};
 for (const method of methods) api[method] = async (...args) => {
   const result = await ipcRenderer.invoke(`runtime:${method}`, ...args);

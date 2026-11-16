@@ -31,13 +31,13 @@ npm run dist        # 生成 NSIS Windows x64 安装包
 npm run test:packaged # 验证 dist/win-unpacked 中的打包程序
 ```
 
-安装包输出到 `dist/rpa-runtime-1.2.19-setup.exe`。开发模式不修改系统开机启动项，也不生成指向 Electron 开发程序的桌面快捷方式；这两项在打包安装版生效。
+安装包输出到 `dist/rpa-runtime-1.2.26-setup.exe`。开发模式不修改系统开机启动项，也不生成指向 Electron 开发程序的桌面快捷方式；这两项在打包安装版生效。
 
 如果旧客户端正从 `dist/win-unpacked` 运行并锁定目录，可使用独立输出目录构建：
 
 ```powershell
-npm run dist -- --config.directories.output=dist/1.2.19
-$env:RPA_RUNTIME_PACKAGED_EXE = "$PWD/dist/1.2.19/win-unpacked/rpa-runtime.exe"
+npm run dist -- --config.directories.output=dist/1.2.26
+$env:RPA_RUNTIME_PACKAGED_EXE = "$PWD/dist/1.2.26/win-unpacked/rpa-runtime.exe"
 npm run test:packaged
 ```
 
@@ -133,9 +133,9 @@ C:\Program Files\rpa\workpath.init  机器人工作目录
 
 ```json
 {
-  "version": "1.2.19",
-  "fileName": "rpa-runtime-1.2.19-setup.exe",
-  "fileUrl": "https://downloads.example.com/rpa-runtime-1.2.19-setup.exe",
+  "version": "1.2.26",
+  "fileName": "rpa-runtime-1.2.26-setup.exe",
+  "fileUrl": "https://downloads.example.com/rpa-runtime-1.2.26-setup.exe",
   "sha256": "可选的文件 SHA-256 十六进制摘要",
   "comment": "更新说明"
 }
@@ -207,3 +207,15 @@ RPA Runtime 新增 Agent 接管接口，默认关闭。它由 Runtime 自己停�
 1.2.4：CA安装包按SHA-256缓存，安装失败重试、卸载后重装及程序重启后复用已校验缓存。EXE/MSI缓存失效时优先从有效ZIP恢复，相关缓存均不可用才重新下载；驱动卸载保留下载缓存。
 
 1.2.15：修复青岛末页“安装(I)”确认的兼容问题，按钮快捷键支持中英文括号及全角字符；原生对话框发送单次按钮通知，避免窗口未激活时BM_CLICK无效；禁用父窗口下的按钮不会被操作。新增真实NSIS全角/半角按钮控件测试，并保留稍后重启与下载缓存策略。
+
+开发调试（1.2.22）：在“设置 → 常规设置 → 开发调试”选择开发调试模式，填写后台MySQL的JDBC地址、账号和密码，保存后自动启用直连，无需额外开关。模式及数据库变更要求机器人已停止，并检查本机执行器端口；保存后下次启动生效。开发调试关闭自动同步、自动任务、自动关闭及自动更新，运行概览显示开发调试模式。
+
+直连配置写入执行器的developer.mysql.activated/url/username/password，并使用mapper.identity=JDBC；生产模式将activated改为off、移除运行配置中的数据库连接和密码，恢复本机SQLite的自增配置，保留设置里的数据库信息供再次进入调试使用。配置保存到JAR同目录的application.properties，其中developer.mysql.activated=on；启动前会再次同步该配置。Agent接管未指定后台数据库时仍使用本机数据。
+
+数据库密码在运行助手settings.json中使用Windows安全存储加密，界面快照不返回密文或明文；密码框留空保留原值，可勾选清除。执行器需要从application.properties读取解密后的JDBC密码，因此运行配置中包含供执行器使用的明文密码；请按执行器配置文件管理。保存不会自动连接后台数据库，也不表示连接已验证。
+
+开发模式UKey（1.2.23）：常规设置的开发调试区新增“运行时挂载UKey”，默认关闭，修改前要求机器人已停止。保存及启动时写入developer.ukey.enabled=true/false；只在开发调试且勾选时写true，生产模式仍执行原有硬件流程。此配置需要配套新版执行器JAR，仅升级运行助手无法让旧JAR识别。
+
+执行器将开发模式的硬件跳过判断集中到RobotContext.skipUkeyOperations：开发环境且未开启时保留跳过；开启后允许CA证书激活/远程挂载、USB端口控制、点按器、登录子流程的端口重新激活，以及CA配套程序启停。原有登录类型、UKey后台绑定、设备可用状态和挂载结果检查保留，自动任务和数据同步仍关闭。此开关不是插入USB设备后无条件自动挂载，需执行相应CA登录流程并配置可用设备。
+
+本次UKey功能未修改pom.xml、未新增依赖，不要求更新libs。现有依赖完整时，仅替换rpa-robot-0.0.1.jar即可；配套ZIP中的libs只供缺失依赖时补齐，无需整目录覆盖。停止机器人并备份后替换JAR，保留原application.properties及本机数据，再在运行助手保存设置并启动。developer.ukey.enabled支持on/off和true/false；开启时仅取消开发模式下的提前跳过，继续执行原有挂载路径。验证覆盖开关默认值、生产模式行为、开发模式关闭时硬件动作跳过、配置落盘和界面持久化；未连接实际UKey设备测试。
