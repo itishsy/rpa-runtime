@@ -1,0 +1,6 @@
+{
+  "version": "1.31.9",
+  "source": "https://nginx.org/download/nginx-1.31.9.zip",
+  "zipSha256": "6902ed577b34c0dfc744cdc28a4ebfcb3b73712e015fbd2aef2c3bfbab20dba5",
+  "exeSha256": "6945960c995d6a7df5972379569dca99764223253cd4c460e61b453e6bdf1fde"
+}

@@ -55,6 +55,34 @@ async function platformFixture(t, { installed = true } = {}) {
   return { ...context, remote, service, windows, local, accounts, rejected, invalidDevices, tokens };
 }
 
+test('Agent 远程管理复用真实平台认证、空闲校验和确认启停逻辑', async t => {
+  const { service, local, windows, accounts, tokens } = await platformFixture(t);
+  const { platforms } = await service.savePlatforms(accounts);
+  const machineCode = service.config.settings.machineCode || '';
+  const manage = (requestId, action, platformId) => service.agentControl.manage({ requestId, machineCode, action, ...(platformId ? { platformId } : {}) });
+  const first = await manage('first', 'switch', platforms[0].id);
+  assert.equal(first.platformId, platforms[0].id);
+  assert.equal(first.status, 'Runnable');
+  assert.equal(tokens.get(service.config.token), 'alpha');
+  local.status = 1;
+  await assert.rejects(manage('busy-switch', 'switch', platforms[1].id), /不空闲/);
+  assert.equal(service.config.settings.activePlatformId, platforms[0].id);
+  const stopped = await manage('stop', 'stop');
+  assert.equal(stopped.status, 'Closed');
+  assert.equal(local.alive, false);
+  local.status = 0;
+  const started = await manage('start', 'start');
+  assert.equal(started.status, 'Runnable');
+  assert.equal(local.alive, true);
+  const starts = windows.starts;
+  await manage('start', 'start');
+  assert.equal(windows.starts, starts);
+  const switched = await manage('second', 'switch', platforms[1].id);
+  assert.equal(switched.platformId, platforms[1].id);
+  assert.equal(switched.status, 'Runnable');
+  assert.equal(tokens.get(service.config.token), 'beta');
+});
+
 test('同一 URL 维护多个账号；保存自动登录，凭据加密且快照不包含秘密', async t => {
   const { service, userData, accounts } = await platformFixture(t);
   const result = await service.savePlatforms(accounts);

@@ -66,7 +66,7 @@ function registerIpc() {
       if (!token) throw new Error('请先生成调试令牌');
       clipboard.writeText(token);
     },
-    ...Object.fromEntries(['login', 'logout', 'logoutService', 'saveSettings', 'generateDebugCode', 'install', 'control', 'checkUpdates', 'applyUpdates', 'installClient', 'mountUsb', 'uploadFile', 'maintenance', 'savePlatforms', 'removePlatform', 'loginPlatform', 'switchPlatform', 'refreshPlatformStatus', 'refreshCa', 'caOperate'].map(method => [method, (...args) => service[method](...args)])),
+    ...Object.fromEntries(['login', 'logout', 'logoutService', 'saveSettings', 'generateDebugCode', 'install', 'control', 'checkUpdates', 'applyUpdates', 'installClient', 'mountUsb', 'uploadFile', 'maintenance', 'savePlatforms', 'removePlatform', 'loginPlatform', 'switchPlatform', 'refreshPlatformStatus', 'refreshCa', 'queryUkeys', 'operateUkey', 'caOperate'].map(method => [method, (...args) => service[method](...args)])),
     openCaDownload: async (id, packageId) => {
       const record = service.ca.records.find(item => item.id === id);
       const driverPackage = record?.packages.find(item => item.id === packageId);
@@ -123,6 +123,8 @@ else {
   app.on('before-quit', event => { if (!quitting) { event.preventDefault(); requestQuit(); } });
   app.whenReady().then(async () => {
     const desktop = {
+      legacyNginx: app.isPackaged ? path.join(process.resourcesPath, 'nginx', 'nginx.exe') : path.join(__dirname, '..', 'vendor', 'nginx', 'nginx.exe'),
+      frpc: app.isPackaged ? path.join(process.resourcesPath, 'frp', 'frpc.exe') : path.join(__dirname, '..', 'vendor', 'frp', 'frpc.exe'),
       downloadCa: (url, target, options) => downloadAnonymous(url, target, { ...options, fetchImpl: net.fetch.bind(net), fallbackFetchImpl: globalThis.fetch }),
       setLoginItem: async enabled => {
         if (uiTest) return;

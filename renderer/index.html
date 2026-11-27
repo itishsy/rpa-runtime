@@ -15,6 +15,7 @@
       <button class="nav-item active" data-page="overview"><span data-icon="dashboard"></span>运行概览</button>
       <button class="nav-item" data-page="components"><span data-icon="package"></span>安装与更新<span class="nav-count" id="update-count" hidden>0</span></button>
       <button class="nav-item" data-page="ca"><span data-icon="shield"></span>CA驱动管理</button>
+      <button class="nav-item" data-page="ukey"><span data-icon="key"></span>UKey挂载</button>
       <button class="nav-item" data-page="tools"><span data-icon="tool"></span>运维工具</button>
       <button class="nav-item" data-page="logs"><span data-icon="terminal"></span>运行日志</button>
       <button class="nav-item" data-page="settings"><span data-icon="settings"></span>设置</button>
@@ -35,14 +36,22 @@
   <dialog id="platform-dialog" class="modal platform-modal">
     <form id="platform-form">
       <div class="modal-heading"><span class="icon-tile" data-icon="globe"></span><button type="button" class="icon-button" data-action="close-platform" aria-label="关闭服务编辑">×</button></div>
-      <h2 id="platform-dialog-title">添加RPA云后台服务</h2><p class="muted">保存后自动登录，账号凭据由 Windows 加密保存。</p>
+      <h2 id="platform-dialog-title">添加RPA云后台服务</h2><p class="muted" id="platform-connection-hint">保存后自动登录，账号凭据由 Windows 加密保存。</p>
       <input type="hidden" name="platformId">
-      <label>服务名称<input name="name" placeholder="例如：生产RPA云后台服务" maxlength="100" required></label>
-      <label>服务方式<select name="deploymentType" required><option value="saas">SaaS</option><option value="standalone">独立部署</option></select></label>
-      <label>服务地址<input name="url" type="url" placeholder="https://example.com/api" required></label>
-      <label>登录账号<input name="username" autocomplete="off" maxlength="200" required></label>
-      <label>密码<input name="password" type="password" autocomplete="new-password" placeholder="请输入登录密码"></label>
-      <label class="checkbox platform-clear-password" id="platform-clear-label" hidden><input type="checkbox" name="clearPassword">清除已保存密码</label>
+      <label class="checkbox proxy-toggle"><span>启用代理</span><input type="checkbox" name="enableProxy" role="switch"></label>
+      <div id="platform-direct-fields">
+        <label>服务名称<input name="name" placeholder="例如：生产RPA云后台服务" maxlength="100" required></label>
+        <label>服务方式<select name="deploymentType" required><option value="saas">SaaS</option><option value="standalone">独立部署</option></select></label>
+        <label>服务地址<input name="url" type="url" placeholder="https://example.com/api" required></label>
+        <label>登录账号<input name="username" autocomplete="off" maxlength="200" required></label>
+        <label>密码<input name="password" type="password" autocomplete="new-password" placeholder="请输入登录密码"></label>
+        <label class="checkbox platform-clear-password" id="platform-clear-label" hidden><input type="checkbox" name="clearPassword">清除已保存密码</label>
+      </div>
+      <div id="platform-proxy-fields" hidden>
+        <label>代理地址<input name="proxyUrl" type="url" placeholder="http://代理IP:服务端口/longhu/api"><span class="muted">包含该后台的API路由前缀，端口以代理端对应后台的配置为准。</span></label>
+        <label>连接密钥<input name="proxyKey" type="password" autocomplete="new-password" placeholder="从Cloud Proxy复制Runtime连接密钥"></label>
+        <p class="form-description">连接后自动读取服务名称与账号，无需在本机登录。UKey操作也通过代理转发。</p>
+      </div>
       <p id="platform-form-error" class="inline-error" role="alert"></p>
       <div class="modal-footer"><button type="button" class="button" data-action="close-platform">取消</button><button type="submit" class="button primary" id="platform-save">保存并登录</button></div>
     </form>
@@ -61,6 +70,7 @@
   <dialog id="confirm-dialog" class="modal small"><form method="dialog"><h2 id="confirm-title">确认操作</h2><p id="confirm-message" class="muted"></p><div class="modal-footer"><button class="button" value="cancel">取消</button><button class="button danger" value="confirm" id="confirm-submit">确认</button></div></form></dialog>
   <div id="toasts" class="toasts" aria-live="polite"></div>
   <script src="ca-view.js"></script>
+  <script src="ukey-view.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

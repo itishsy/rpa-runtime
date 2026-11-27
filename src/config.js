@@ -38,6 +38,8 @@ class Config {
   async init() {
     const raw = await read(this.file, '{}');
     const saved = JSON.parse(raw);
+    delete saved.debugTunnelExecutable;
+    delete saved.debugTunnelRemotePort;
     if (!saved.executionModeSchema && saved.executionMode === 'debug' && !saved.agentTakeover && saved.debugDatabaseUrl && saved.debugDatabaseUsername?.trim()) {
       saved.executionMode = 'development';
     }
@@ -51,6 +53,7 @@ class Config {
       executionMode:'production',agentControlEnabled:false,agentControlPort:19090,agentTakeover:null,
       debugDatabaseEnabled:false,debugDatabaseUrl:'',debugDatabaseUsername:'',debugDatabasePasswordEncrypted:'',
       debugMountUkey:false,
+      debugTunnelEnabled: false, debugTunnelHost: '172.168.201.11', debugTunnelServerPort: 7000, frpClientPath: '',
       autoUpdate: true, launchAtLogin: true, closeToTray: true,
       runAsAdmin: false, healthSeconds: 10, updateSeconds: 60,
       failureThreshold: 21, maxRestarts: 20, usbExecutable: '', ...saved, executionModeSchema: 2
@@ -74,6 +77,12 @@ class Config {
       if (!value.debugDatabaseUrl.startsWith('jdbc:mysql://') || !database.hostname || database.pathname.length < 2 || database.username || database.password || database.hash || [...database.searchParams.keys()].some(key => /^(user|username|password)$/i.test(key))) throw Error('数据库地址应为jdbc:mysql://主机:端口/数据库名，账号密码请单独填写');
     }
     if (value.executionMode === 'development' && (!value.debugDatabaseUrl || !value.debugDatabaseUsername.trim())) throw Error('开发模式请填写数据库地址和账号');
+    if (typeof value.debugTunnelEnabled !== 'boolean' || typeof value.debugTunnelHost !== 'string'
+      || value.debugTunnelHost.length > 253 || !/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/i.test(value.debugTunnelHost)
+      || !Number.isInteger(value.debugTunnelServerPort) || value.debugTunnelServerPort < 1 || value.debugTunnelServerPort > 65535) {
+      throw new Error('请填写有效的 FRP 服务器主机和端口');
+    }
+    if (typeof value.frpClientPath !== 'string') throw Error('FRP 客户端路径无效');
     if (typeof value.machineCode !== 'string' || !/^[\w.:-]{0,128}$/.test(value.machineCode)) throw new Error('机器码只能包含字母、数字、点、冒号、连字符和下划线');
     if (typeof value.activePlatformId !== 'string' || value.activePlatformId.length > 128) throw new Error('当前平台标识无效');
     if (typeof value.usbExecutable !== 'string' || (value.usbExecutable && (!path.isAbsolute(value.usbExecutable) || path.extname(value.usbExecutable).toLowerCase() !== '.exe'))) throw new Error('U 盾辅助程序应为 EXE 的绝对路径');

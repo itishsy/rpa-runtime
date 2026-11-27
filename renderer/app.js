@@ -37,7 +37,7 @@ function icon(name) { return `<svg viewBox="0 0 24 24" aria-hidden="true">${icon
 function decorate(root = document) { root.querySelectorAll('[data-icon]').forEach(node => { node.innerHTML = icon(node.dataset.icon); }); }
 function button(action, text, name, classes = '', auth = false) { return `<button class="button ${classes}" data-action="${action}" ${auth ? `data-auth="${auth === 'service' ? 'service' : 'platform'}"` : ''}>${name ? icon(name) : ''}${text}</button>`; }
 const statusLabels = { New: '正在启动', Runnable: '机器人已就绪', Running: '正在执行任务', Closed: '机器人已停止', RobotError: '机器人连接异常', ClientError: '客户端异常', Upgrading: '正在更新组件', UpgradeFailed: '组件更新失败' };
-const titles = { overview: '运行概览', components: '安装与更新', ca: 'CA驱动管理', tools: '运维工具', logs: '运行日志', settings: '设置' };
+const titles = { overview: '运行概览', components: '安装与更新', ca: 'CA驱动管理', ukey: 'UKey挂载', tools: '运维工具', logs: '运行日志', settings: '设置' };
 function time(value, full = false) { return value ? new Date(value).toLocaleString('zh-CN', full ? { hour12: false } : { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) : '尚未同步'; }
 function duration(value) { if (!value) return '—'; const seconds = Math.max(0, Math.floor((Date.now() - value) / 1000)); return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m ${seconds % 60}s`; }
 function heading(title, description, actions = '') { return `<div class="page-heading"><div><h1>${title}</h1>${description ? `<p>${description}</p>` : ''}</div><div class="heading-actions">${actions}</div></div>`; }
@@ -45,6 +45,7 @@ function notice(scope = 'platform') { return `<div class="auth-notice" data-unau
 function progress() { return '<div class="progress-panel" id="progress-panel" hidden><div class="progress-heading"><strong id="progress-label"></strong><span id="progress-value"></span></div><progress id="progress-bar" max="100"></progress><p>下载与安装期间，请保持 RPA Runtime 开启。</p></div>'; }
 
 const views = {
+  ukey: () => ukeyView(),
   overview: () => `${heading('运行概览', '', button('open-work', '工作目录', 'folder'))}<div class="error-strip" id="page-error" role="status" hidden></div>${progress()}
     <section class="hero" id="robot-hero"><div class="hero-main"><div class="robot-mark">${icon('robot')}</div><div><div class="hero-eyebrow">ROBOT RUNTIME</div><h2><span id="hero-title">机器人已停止</span><span class="tag" id="hero-tag">未运行</span></h2><p class="hero-description" id="hero-description">准备就绪后，启动机器人开始自动化工作。</p></div></div><div class="hero-actions">${button('start', '启动', 'play', 'primary', true)}${button('stop', '停止', 'stop')}${button('restart', '重启', 'refresh', '', true)}</div></section>
     <div class="metrics"><article class="metric"><div class="metric-label">本次运行时长${icon('clock')}</div><div class="metric-value" id="uptime">—</div><div class="metric-note">自最近一次启动开始计时</div></article><article class="metric"><div class="metric-label">最近一次心跳${icon('pulse')}</div><div class="metric-value" id="heartbeat-value">—</div><div class="metric-note" id="heartbeat-note">等待与服务端建立连接</div></article><article class="metric"><div class="metric-label">机器人引擎版本${icon('package')}</div><div class="metric-value" id="engine-version">未安装</div><div class="metric-note"><span data-field="available-count">0</span> 个组件可更新 · ${button('go-components', '管理组件', '', 'link')}</div></article></div>
@@ -80,7 +81,7 @@ function settingsTabs() {
   </div>`;
 }
 function backendSettings() {
-  return heading('RPA云后台服务', '维护业务服务地址和登录账号；通过右上角切换运行账号。', button('add-platform', '添加服务', 'globe', 'primary')).replace('<h1>', '<h2>').replace('</h1>', '</h2>') + '<section class="card platform-card" id="rpa-backends"><div class="card-header"><h2>服务账号 <span id="platform-total"></span></h2></div><div class="platform-table-wrap"><table class="table platform-table"><thead><tr><th>服务名称 / 地址</th><th>登录账号</th><th>登录状态</th><th>运行状态</th><th>操作</th></tr></thead><tbody id="platform-table"></tbody></table></div><div class="empty" id="platform-empty">尚未配置RPA云后台服务，请添加服务账号。</div><p class="form-description backend-note">切换账号后，服务地址与登录凭据将应用到本机执行器。编辑时密码留空将保留已保存的密码。</p></section>';
+  return heading('RPA云后台服务', '直连按原方式配置；启用代理时只需地址和连接密钥，右上角切换运行账号。', button('add-platform', '添加服务', 'globe', 'primary')).replace('<h1>', '<h2>').replace('</h1>', '</h2>') + '<section class="card platform-card" id="rpa-backends"><div class="card-header"><h2>服务账号 <span id="platform-total"></span></h2></div><div class="platform-table-wrap"><table class="table platform-table"><thead><tr><th>服务名称 / 地址</th><th>登录账号</th><th>登录状态</th><th>运行状态</th><th>操作</th></tr></thead><tbody id="platform-table"></tbody></table></div><div class="empty" id="platform-empty">尚未配置RPA云后台服务，请添加服务账号。</div><p class="form-description backend-note">切换账号后，服务地址与登录凭据将应用到本机执行器。代理模式自动读取服务名称和账号；地址不变时，密码或连接密钥留空可保留。</p></section>';
 }
 function openBackendSwitch() {
   const form = $('#backend-switch-form');
@@ -135,6 +136,21 @@ function debugSettings() {
     ${button('copy-debug-token', '复制', '')}
     ${button('generate-debug-code', '重新生成', 'key')}
   </div>
+  ${switchField('debugTunnelEnabled', '开启内网穿透', '保存后，调试执行器就绪时自动连接 FRP。')}
+  <div class="form-grid" id="debug-tunnel-fields" ${state.settings.debugTunnelEnabled ? '' : 'hidden'}>
+    <label>FRP 服务端 IP<input name="debugTunnelHost" value="${escapeHtml(state.settings.debugTunnelHost)}"></label>
+    <label>FRP 服务端口<input type="number" name="debugTunnelServerPort" min="1" max="65535" value="${state.settings.debugTunnelServerPort}"></label>
+    <div class="full">
+      <label for="frp-client-path">FRP 客户端（可选）</label>
+      <div class="input-action">
+        <input id="frp-client-path" name="frpClientPath" readonly value="${escapeHtml(state.settings.frpClientPath || '')}" placeholder="默认使用内置客户端">
+        <button type="button" class="button" data-action="pick-frp-client">选择文件</button>
+        <button type="button" class="button" data-action="clear-frp-client">使用内置</button>
+      </div>
+      <p class="form-description">选择已获准使用的官方 FRP v0.55.1 Windows x64 客户端，保存后生效。</p>
+    </div>
+    <p class="form-description full" id="debug-tunnel-status" role="status"></p>
+  </div>
 </div>
 <div id="debug-database-fields" ${state.settings.executionMode === "development" ? "" : "hidden"}>${switchField('debugMountUkey', '运行时挂载UKey', '开启后，开发调试流程允许CA激活、USB端口控制和点按器操作；需配套新版执行器，保存后重启机器人生效。')}<p class="form-description">开发调试使用下方后台MySQL数据库，保存后写入JAR同目录的 application.properties，并启用 developer.mysql.activated=on。</p><div class="form-grid"><label class="full">数据库连接<input name="debugDatabaseUrl" value="${escapeHtml(state.settings.debugDatabaseUrl || '')}" placeholder="jdbc:mysql://127.0.0.1:3306/rpa_robot?serverTimezone=Asia/Shanghai"><small>填写MySQL JDBC地址，包含数据库名称。</small></label><label>数据库账号<input name="debugDatabaseUsername" autocomplete="off" value="${escapeHtml(state.settings.debugDatabaseUsername || '')}"></label><label>数据库密码<input name="debugDatabasePassword" type="password" autocomplete="new-password" placeholder="${state.settings.debugDatabaseHasPassword ? '已保存，留空不修改' : '可为空'}"></label><label class="checkbox full"><input name="clearDebugDatabasePassword" type="checkbox">清除已保存的数据库密码</label></div></div></section>`);
 }
@@ -151,9 +167,9 @@ function navigate(next) {
   $('#content').innerHTML = views[page]();
   if (page === 'overview') {
     $('.heading-actions').insertAdjacentHTML('afterbegin', button('refresh-platforms', '刷新状态', 'refresh'));
-    const context = document.createElement('div'); context.className = 'active-context'; context.id = 'active-context';
-    context.innerHTML = `${icon('globe')}<span>RPA云后台服务：<strong data-field="current-platform">未选择</strong></span><span class="mono" data-field="current-username"></span>`;
-    $('#robot-hero').before(context);
+    const identity = $('.page-heading > div');
+    identity.classList.add('overview-title-row');
+    identity.insertAdjacentHTML('beforeend', '<span id="overview-username" class="overview-username" hidden></span>');
   }
   $('#breadcrumb').textContent = titles[page];
   document.querySelectorAll('[data-page]').forEach(node => { node.classList.toggle('active', node.dataset.page === page); node.setAttribute('aria-current', node.dataset.page === page ? 'page' : 'false'); });
@@ -161,6 +177,7 @@ function navigate(next) {
   update();
   void refreshDebugToken().catch(error => toast(error.message, true));
   if (page === 'logs') { renderLogs(); void refreshLogs(); }
+  if (page === 'ukey') void loadUkeys();
 }
 async function refreshDebugToken() {
   const input = $('#debug-code-value');
@@ -172,8 +189,21 @@ async function refreshDebugToken() {
   }
 }
 function update() {
+  if (page === 'ukey') renderUkeys();
   const productionButton=document.querySelector('[data-action=production]');if(productionButton)productionButton.hidden=state.settings.executionMode==='production';
   const s = state.settings;
+  const tunnelStatus = $('#debug-tunnel-status');
+  if (tunnelStatus) {
+    tunnelStatus.textContent = {
+      off: s.debugTunnelEnabled && s.executionMode === 'debug'
+        ? '等待调试执行器启动'
+        : '保存设置后开启',
+      connecting: '正在连接 FRP…',
+      ready: `IDE 远程执行器地址 ${state.debugTunnelAddress}，请使用上方调试令牌。`,
+      'client-error': 'FRP 客户端缺失或校验失败，请重新选择客户端并保存设置。',
+      error: 'FRP 连接失败，请检查服务端地址、认证和 19091 端口是否可用。'
+    }[state.debugTunnelStatus] || '';
+  }
   const databasePassword = document.querySelector('#settings-form [name="debugDatabasePassword"]');
   if (databasePassword) databasePassword.placeholder = s.debugDatabaseHasPassword ? '已保存，留空不修改' : '可为空';
   const count = state.components.filter(item => item.available).length;
@@ -226,7 +256,13 @@ function update() {
     }
   }
   if (page === 'overview') {
-    $('.page-heading h1').textContent = state.currentPlatform?.name || titles.overview;
+    const title = $('.page-heading h1');
+    title.textContent = state.currentPlatform?.name || titles.overview;
+    title.classList.toggle('selected-backend-title', !!state.currentPlatform);
+    const username = $('#overview-username');
+    username.textContent = state.currentPlatform?.username || '';
+    username.title = username.textContent;
+    username.hidden = !username.textContent;
     const ready = state.status === 'Runnable'; const running = state.status === 'Running';
     $('#robot-hero').className = `hero ${ready ? 'ready' : running ? 'running' : /Error|Failed/.test(state.status) ? 'error' : ''}`;
     $('#hero-title').textContent = statusLabels[state.status];
@@ -265,28 +301,32 @@ function renderPlatforms() {
     const switching = item.id === state.switchingPlatformId;
     const badge = item.status === '已登录' ? 'green' : item.status === '登录失败' ? 'red' : item.status === '待刷新' ? 'orange' : '';
     const action = (name, text, type = '', disabled = false) => `<button class="button ${type}" data-action="${name}" data-id="${escapeHtml(item.id)}" ${disabled || state.busy ? 'disabled' : ''}>${text}</button>`;
-    return `<tr class="${selected ? 'platform-selected' : ''}" data-platform-id="${escapeHtml(item.id)}"><td><div class="platform-name"><strong>${escapeHtml(item.name)}</strong><span class="tag">${item.deploymentType === 'saas' ? 'SaaS' : '独立部署'}</span>${selected ? '<span class="tag blue">当前</span>' : ''}</div><div class="platform-url mono" title="${escapeHtml(item.url)}">${escapeHtml(item.url)}</div></td><td><span>${escapeHtml(item.username || '待补充')}</span>${item.customerName ? `<small class="platform-customer">${escapeHtml(item.customerName)}</small>` : ''}</td><td><span class="tag ${badge}">${escapeHtml(item.status)}</span>${item.error ? `<small class="platform-error" title="${escapeHtml(item.error)}">${escapeHtml(item.error)}</small>` : item.expiresAt ? `<small class="platform-customer">有效至 ${escapeHtml(time(item.expiresAt, true))}</small>` : ''}</td><td><span class="platform-run-state ${selected && state.status === 'Runnable' ? 'green' : ''}">${switching ? '切换中…' : selected ? escapeHtml(statusLabels[state.status]) : '未运行'}</span></td><td><div class="platform-actions">${action('edit-platform', '编辑')}${action('login-platform', '登录', '', selected && (state.authenticated || locked))}${action(selected && state.authenticated ? 'logout-platform' : 'remove-platform', selected && state.authenticated ? '退出' : '删除', 'link')}</div></td></tr>`;
+    return `<tr class="${selected ? 'platform-selected' : ''}" data-platform-id="${escapeHtml(item.id)}"><td><div class="platform-name"><strong>${escapeHtml(item.name)}</strong><span class="tag">${item.connectionMode === 'proxy' ? '代理服务' : item.deploymentType === 'saas' ? 'SaaS' : '独立部署'}</span>${selected ? '<span class="tag blue">当前</span>' : ''}</div><div class="platform-url mono" title="${escapeHtml(item.url)}">${escapeHtml(item.url)}</div></td><td><span>${escapeHtml(item.username || '待补充')}</span>${item.customerName ? `<small class="platform-customer">${escapeHtml(item.customerName)}</small>` : ''}</td><td><span class="tag ${badge}">${escapeHtml(item.status)}</span>${item.error ? `<small class="platform-error" title="${escapeHtml(item.error)}">${escapeHtml(item.error)}</small>` : item.expiresAt ? `<small class="platform-customer">有效至 ${escapeHtml(time(item.expiresAt, true))}</small>` : ''}</td><td><span class="platform-run-state ${selected && state.status === 'Runnable' ? 'green' : ''}">${switching ? '切换中…' : selected ? escapeHtml(statusLabels[state.status]) : '未运行'}</span></td><td><div class="platform-actions">${action('edit-platform', '编辑')}${action('login-platform', item.connectionMode==='proxy'?'连接':'登录', '', selected && (state.authenticated || locked))}${action(selected && state.authenticated ? 'logout-platform' : 'remove-platform', selected && state.authenticated ? '退出' : '删除', 'link')}</div></td></tr>`;
   }).join('');
 }
 function updateDeploymentAddress() {
-  const form = $('#platform-form');
-  if (form.elements.deploymentType.value === 'saas') form.elements.url.value = 'https://rpa.seebon.com/api';
-  else form.elements.url.value = '';
-  form.elements.url.placeholder = form.elements.deploymentType.value === 'saas' ? 'https://rpa.seebon.com/api' : '请输入独立部署服务地址，例如 https://example.com/api';
+  const form=$('#platform-form');form.elements.url.value=form.elements.deploymentType.value==='saas'?'https://rpa.seebon.com/api':'';
+  form.elements.url.placeholder=form.elements.deploymentType.value==='saas'?'https://rpa.seebon.com/api':'请输入独立部署服务地址，例如 https://example.com/api';
 }
 function openPlatform(id) {
-  const item = id ? state.platforms.find(record => record.id === id) : null;
-  if (id && !item) throw new Error('平台账号已变化，请刷新列表');
-  const form = $('#platform-form'); form.reset();
-  form.elements.platformId.value = item?.id || ''; form.elements.name.value = item?.name || '';
-  form.elements.deploymentType.value = item?.deploymentType || 'saas';
-  updateDeploymentAddress();
-  if (item) form.elements.url.value = item.url; form.elements.username.value = item?.username || '';
-  form.elements.password.placeholder = item?.hasPassword ? '已保存，留空不修改' : '请输入登录密码';
-  form.elements.password.required = !item?.hasPassword && !item;
-  $('#platform-clear-label').hidden = !item?.hasPassword;
-  $('#platform-dialog-title').textContent = item ? '编辑RPA云后台服务' : '添加RPA云后台服务';
-  $('#platform-form-error').textContent = ''; $('#platform-dialog').showModal();
+  const item=id?state.platforms.find(p=>p.id===id):null;if(id&&!item)throw Error('平台账号已变化，请刷新列表');
+  const form=$('#platform-form');form.reset();form.elements.platformId.value=item?.id||'';form.elements.enableProxy.checked=item?.connectionMode==='proxy';
+  form.elements.name.value=item?.name||'';form.elements.deploymentType.value=item?.connectionMode==='proxy'?'saas':item?.deploymentType||'saas';updateDeploymentAddress();
+  if(item&&item.connectionMode!=='proxy')form.elements.url.value=item.url;
+  form.elements.proxyUrl.value=item?.connectionMode==='proxy'?item.url:'';form.elements.username.value=item?.username||'';
+  form.elements.password.placeholder=item?.hasPassword?'已保存，留空不修改':'请输入登录密码';
+  updatePlatformConnection();$('#platform-dialog-title').textContent=item?'编辑RPA云后台服务':'添加RPA云后台服务';$('#platform-form-error').textContent='';$('#platform-dialog').showModal();
+}
+function updatePlatformConnection(){
+  const form=$('#platform-form'),proxy=form.elements.enableProxy.checked,item=state.platforms.find(p=>p.id===form.elements.platformId.value);
+  $('#platform-direct-fields').hidden=proxy;$('#platform-proxy-fields').hidden=!proxy;
+  for(const name of ['name','url','username'])form.elements[name].required=!proxy;
+  form.elements.password.required=!proxy&&(!item||item.connectionMode==='proxy');form.elements.proxyUrl.required=proxy;
+  const sameAddress=item?.connectionMode==='proxy'&&form.elements.proxyUrl.value.trim().replace(/\/+$/,'')===item.url;
+  const keepKey=sameAddress&&item?.hasProxyKey;form.elements.proxyKey.required=proxy&&!keepKey;form.elements.proxyKey.placeholder=keepKey?'已保存，留空不修改':'从Cloud Proxy复制Runtime连接密钥';
+  $('#platform-clear-label').hidden=proxy||!item?.hasPassword;
+  $('#platform-connection-hint').textContent=proxy?'只需设置代理地址和连接密钥，服务名称及账号自动读取。':'保存后自动登录，账号凭据由 Windows 加密保存。';
+  $('#platform-save').textContent=proxy?'连接并保存':'保存并登录';
 }
 function createLogView(source) {
   return { source, snapshot: null, paused: false, pending: false, error: '', markup: '' };
@@ -405,6 +445,11 @@ document.addEventListener('click', async event => {
     }
     else if (action === 'pick-directory') { const folder = await api.pickDirectory(); if (folder) $('#settings-form [name="workPath"]').value = folder; }
     else if (action === 'pick-executable') { const file = await api.pickExecutable(); if (file) $('#settings-form [name="usbExecutable"]').value = file; }
+    else if (action === 'pick-frp-client') {
+      const file = await api.pickExecutable();
+      if (file) $('#frp-client-path').value = file;
+    }
+    else if (action === 'clear-frp-client') $('#frp-client-path').value = '';
     else if (action === 'pause-logs') {
       logView.paused = !logView.paused;
       target.innerHTML = icon(logView.paused ? 'play' : 'stop') + (logView.paused ? '继续更新' : '暂停更新');
@@ -432,7 +477,11 @@ document.addEventListener('submit', async event => {
         const input = Object.fromEntries(new FormData(form)); input.clearPassword = form.elements.clearPassword.checked;
         if (input.platformId) input.id = input.platformId;
         delete input.platformId;
-        const rows = state.platforms.map(({ id, name, url, username, deploymentType }) => ({ id, name, url, username, deploymentType }));
+        const proxy=form.elements.enableProxy.checked;input.connectionMode=proxy?'proxy':'direct';
+        if(proxy){input.url=input.proxyUrl;input.name='';input.proxyAutoName=true;input.username=state.platforms.find(p=>p.id===input.id)?.username||'';delete input.password;input.clearPassword=false;}
+        else {delete input.proxyKey;input.proxyAutoName=false;}
+        delete input.enableProxy;delete input.proxyUrl;
+        const rows = state.platforms.map(({ id, name, url, username, deploymentType,connectionMode }) => ({ id, name, url, username, deploymentType,connectionMode }));
         const index = rows.findIndex(item => item.id === input.id);
         if (index >= 0) rows[index] = input; else rows.push(input);
         const result = await api.savePlatforms(rows);
@@ -441,15 +490,19 @@ document.addEventListener('submit', async event => {
       finally { $('#platform-save').disabled = false; }
     } else if (form.id === 'settings-form') {
       const data = Object.fromEntries(new FormData(form));
-      for (const key of ['port', 'healthSeconds', 'updateSeconds', 'failureThreshold', 'maxRestarts', 'agentControlPort']) {
+      for (const key of ['port', 'healthSeconds', 'updateSeconds', 'failureThreshold', 'maxRestarts', 'agentControlPort', 'debugTunnelServerPort']) {
         if (Object.hasOwn(data, key)) data[key] = Number(data[key]);
       }
-      for (const key of ['autoStart', 'autoUpdate', 'launchAtLogin', 'closeToTray', 'runAsAdmin', 'agentControlEnabled', 'debugMountUkey', 'clearDebugDatabasePassword']) {
+      for (const key of ['autoStart', 'autoUpdate', 'launchAtLogin', 'closeToTray', 'runAsAdmin', 'agentControlEnabled', 'debugMountUkey', 'clearDebugDatabasePassword', 'debugTunnelEnabled']) {
         const checkbox = form.elements.namedItem(key);
         if (checkbox) data[key] = checkbox.checked;
       }
       if (data.executionMode && data.executionMode !== 'development') {
         for (const key of ['debugDatabaseUrl', 'debugDatabaseUsername', 'debugDatabasePassword', 'debugMountUkey', 'clearDebugDatabasePassword']) delete data[key];
+      }
+      if (data.executionMode !== 'debug' || !data.debugTunnelEnabled) {
+        for (const key of ['debugTunnelHost', 'debugTunnelServerPort']) delete data[key];
+        if (data.executionMode !== 'debug') delete data.debugTunnelEnabled;
       }
       await api.saveSettings(data);
       if (data.executionMode) await refreshDebugToken();
@@ -462,7 +515,10 @@ document.addEventListener('submit', async event => {
   } catch (error) { toast(error.message, true); }
 });
 document.addEventListener('input', event => { if (event.target.id === 'log-search') renderLogs(); });
-document.addEventListener('change', event => { if (event.target.id === 'log-level') renderLogs(); if (event.target.name === 'backendId') updateBackendSwitch(); if (event.target.name === 'deploymentType') updateDeploymentAddress(); });
+document.addEventListener('change', event => { if (event.target.id === 'log-level') renderLogs(); if (event.target.name === 'backendId') updateBackendSwitch(); if (event.target.name === 'deploymentType') updateDeploymentAddress(); if(event.target.name==='enableProxy')updatePlatformConnection(); });
+document.addEventListener('change', event => {
+  if (event.target.name === 'debugTunnelEnabled') $('#debug-tunnel-fields').hidden = !event.target.checked;
+});
 decorate();
 api.onState(next => { state = next; update(); });
 setInterval(() => { if (!document.hidden) void refreshLogs(); }, 2000);
@@ -470,3 +526,5 @@ api.state().then(initial => { state = initial; navigate('overview'); }).catch(er
 setInterval(() => { if (state && page === 'overview' && $('#uptime')) $('#uptime').textContent = duration(state.startedAt); }, 1000);
 
 document.addEventListener('change', event => { if (event.target.matches('#settings-form [name="executionMode"]')) { $('#debug-database-fields').hidden = event.target.value !== 'development'; $('#temporary-debug-code').hidden = event.target.value !== 'debug'; $('#production-mode-hint').hidden = event.target.value !== 'production'; } });
+
+$('#platform-form [name="proxyUrl"]').addEventListener('input',updatePlatformConnection);

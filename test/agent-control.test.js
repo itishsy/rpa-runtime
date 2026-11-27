@@ -28,6 +28,37 @@ test('busy and failed restart never produce a successful takeover or replay rest
  await assert.rejects(control.takeover(input),/未确认完成/);assert.equal(failed.runtime.stops,1);
 })
 
+test('remote management verifies identity, exposes safe platforms and replays mutations once',async t=>{
+ const app=fake(),calls=[];
+ app.platforms={records:[{id:'one',name:'万科',url:'https://one.test',passwordEncrypted:'private-password',tokenEncrypted:'private-token'},{id:'two',name:'龙湖',url:'https://two.test'}]};
+ app.config.settings.activePlatformId='one';
+ app.switchPlatform=async id=>{calls.push(['switch',id]);app.config.settings.activePlatformId=id;};
+ app.control=async(action,options)=>{calls.push([action,options]);app.runtime.status=action==='stop'?'Closed':'Runnable';};
+ const control=createAgentControl(app);await control.start();t.after(()=>control.close());
+ const base='http://127.0.0.1:'+control.address().port,headers={'X-RPA-Debug-Token':'test-debug-token-123456789','Content-Type':'application/json'};
+ assert.equal((await fetch(base+'/api/agent/platforms')).status,401);
+ assert.equal((await fetch(base+'/api/agent/control',{method:'POST',body:'{}'})).status,401);
+ const response=await fetch(base+'/api/agent/platforms',{headers}),platforms=await response.json();
+ assert.equal(platforms.platforms.length,2);assert.equal(platforms.platforms[0].current,true);assert.equal(platforms.managementAvailable,true);
+ assert.ok(!JSON.stringify(platforms).includes('private-'));
+ const invoke=async body=>{const response=await fetch(base+'/api/agent/control',{method:'POST',headers,body:JSON.stringify(body)});return {status:response.status,data:await response.json()};};
+ const request={machineCode:'device',requestId:'switch-1',action:'switch',platformId:'two'};
+ assert.equal((await invoke({...request,machineCode:'other'})).status,409);assert.equal(calls.length,0);
+ assert.equal((await invoke({...request,action:'cleandb'})).status,409);assert.equal(calls.length,0);
+ const results=await Promise.all([invoke(request),invoke(request)]);
+ assert.ok(results.every(item=>item.status===200&&item.data.platformName==='龙湖'));
+ assert.equal(calls.length,1);assert.equal((await invoke({...request,platformId:'one'})).status,409);
+ assert.equal((await invoke({machineCode:'device',requestId:'stop-1',action:'stop'})).data.status,'Closed');
+ assert.equal((await invoke({machineCode:'device',requestId:'start-1',action:'start'})).data.status,'Runnable');
+ assert.deepEqual(calls,[['switch','two'],['stop',{waitForReady:true}],['start',{waitForReady:true}]]);
+ app.control=async()=>{calls.push(['failed']);throw Error('启动失败');};
+ const failed={machineCode:'device',requestId:'failed',action:'start'};
+ assert.equal((await invoke(failed)).status,409);assert.equal((await invoke(failed)).status,409);
+ assert.equal(calls.filter(call=>call[0]==='failed').length,1);
+ app.config.settings.machineCode='';app.config.settings.executionMode='debug';app.control=async action=>{calls.push([action]);};
+ assert.equal((await invoke({machineCode:'',requestId:'stop-without-production-machine-code',action:'stop'})).status,200);
+})
+
 test('Runtime remote control skips startup without a token and still rejects short configured tokens',async()=>{
  const previous=process.env.RPA_DEBUG_ACCESS_TOKEN;delete process.env.RPA_DEBUG_ACCESS_TOKEN;
  try {

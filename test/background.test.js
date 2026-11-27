@@ -32,6 +32,24 @@ test('过期的本机探测结果不会覆盖用户停止后的状态', async t 
   await service.control('stop'); waiting.resolve(1); await tick;
   assert.equal(service.runtime.status, 'Closed'); assert.equal(service.runtime.desired, false);
 });
+test('云端心跳等待期间仍能显示执行中和恢复就绪', async t => {
+  const service = await setup(t); const heartbeat = deferred(), entered = deferred();
+  service.authenticated = true; service.serviceAuthenticated = true;
+  service.runtime.setStatus('Runnable');
+  let localStatus = 0;
+  service.api.request = async (_endpoint, options) => {
+    if (options?.local) return localStatus;
+    entered.resolve(); return heartbeat.promise;
+  };
+  const health = service.healthTick();
+  try {
+    await entered.promise;
+    localStatus = 1; await service.pollLiveExecution();
+    assert.equal(service.snapshot().status, 'Running');
+    localStatus = 0; await service.pollLiveExecution();
+    assert.equal(service.snapshot().status, 'Runnable');
+  } finally { heartbeat.resolve('0'); await health; }
+});
 test('CA检测只读且合并重复请求，过期结果不覆盖安装操作状态', async t => {
   const service = await setup(t); const waiting = deferred(), entered = deferred(); let calls = 0;
   service.ca.adapter.inspect = async () => { calls++; entered.resolve(); return waiting.promise; };

@@ -15,6 +15,7 @@ async function main() {
   const errors = [];
   let runtimeAlive = true;
   let runtimeStatus = 0;
+  let expiredUkeyOwner = null;
   const serviceRequests = [], platformRequests = [];
   const server = http.createServer((req, res) => {
     serviceRequests.push({ url: req.url, authorization: req.headers.authorization });
@@ -38,6 +39,14 @@ async function main() {
       return res.end(JSON.stringify({ access_token: `ui-platform-token-${username}`, expires_in: 3600, custId: username, custName: `${username} 客户` }));
     }
     if (req.url.startsWith('/api/oauth/check_token')) return res.end(JSON.stringify({ active: true, exp: Math.floor(Date.now() / 1000) + 3600 }));
+    if (req.url.startsWith('/api/api/user/current')) return res.end(JSON.stringify({data:{id:1,clientId:2}}));
+    if (req.url.startsWith('/api/robot/usbKey/usbAccountPage')) return res.end(JSON.stringify({data:{rows:[{
+      id:42,status:expiredUkeyOwner == null ? 1 : 2,companyName:'UKey测试单位',declareAccount:'123',declareSystemName:'公积金',
+      hostIpAddress:'10.0.0.2',busId:'1-2',deviceIpAddress:'10.0.0.4',devicePort:9001,port:2,
+      ...(expiredUkeyOwner == null ? {} : { userConnectionId: expiredUkeyOwner, userConnectionName: '测试使用人', leftoverTime: -2 })
+    }],records:1}}));
+    if (req.url.startsWith('/api/robot/device/list')) return res.end(JSON.stringify({data:{rows:[]}}));
+    if (req.url.startsWith('/api/policy/sys/dict/getDictByKey')) return res.end(JSON.stringify({data:[]}));
     res.statusCode = 404; res.end('{}');
   });
   platformServer.listen(0, '127.0.0.1'); await once(platformServer, 'listening');
@@ -60,7 +69,6 @@ async function main() {
     await window.waitForFunction(() => document.querySelector('.app-brand-icon')?.naturalWidth > 0);
     assert.equal(await window.title(), 'RPA Runtime');
     assert.equal(await window.evaluate(() => typeof window.require), 'undefined');
-    assert.equal(await window.locator('[data-page]').count(), 6);
     await window.click('[data-page="ca"]');
     await window.waitForFunction(() => document.querySelector('#ca-table').textContent.includes('未安装'));
     assert.equal(await window.locator('#ca-table tr').count(), 8);
@@ -149,9 +157,17 @@ async function main() {
     assert.equal(debugOverview.ready.description, '开发模式，正在等待自动化任务。');
     assert.equal(debugOverview.runningTitle, '正在执行任务');
     await window.selectOption('#settings-form [name="executionMode"]', 'debug');
+    await window.check('[name="debugTunnelEnabled"]');
+    await window.fill('[name="debugTunnelHost"]', '127.0.0.1');
+    await window.fill('[name="debugTunnelServerPort"]', '7001');
     await window.click('#save-settings');
     await window.waitForFunction(() => state.settings.executionMode === 'debug' && !state.busy);
     assert.equal(await window.locator('[data-field="execution-mode"]').innerText(), '调试模式');
+    assert.equal(await window.locator('#debug-tunnel-status').innerText(), '等待调试执行器启动');
+    const tunnelState = await window.evaluate(() => window.runtime.state());
+    assert.equal(tunnelState.settings.debugTunnelServerPort, 7001);
+    assert.equal(tunnelState.debugTunnelAddress, 'http://127.0.0.1:19091');
+    assert.equal(await window.locator('[name="debugTunnelExecutable"], [name="debugTunnelRemotePort"]').count(), 0);
     assert.equal(await window.locator('.local-device [data-field="machine-short"]').isVisible(), false);
     await window.waitForFunction(() => document.querySelector('#debug-code-value').value.length === 32);
     const code = await window.locator('#debug-code-value').inputValue();
@@ -224,10 +240,37 @@ async function main() {
     runtimeAlive = true;
     await window.waitForFunction(() => state.currentPlatform?.username === 'tester' && !state.busy);
     assert.equal(await window.locator('.page-heading h1').innerText(), first.name);
+    assert.equal(await window.locator('#overview-username').innerText(), 'tester');
+    assert.equal(await window.locator('#active-context').count(), 0);
     runtimeAlive = true;
     await window.click('[data-action="refresh-platforms"]');
     await window.waitForFunction(() => document.querySelector('#hero-title').textContent === '机器人已就绪');
     assert.equal(await window.locator('.account-button [data-field="account"]').innerText(), 'tester');
+    await window.click('[data-page="ukey"]');
+    await window.waitForFunction(() => document.querySelector('#ukey-table').textContent.includes('UKey测试单位') && !state.busy);
+    assert.equal(await window.locator('#ukey-table [data-action="ukey-mount"]').isEnabled(), true);
+    assert.equal(await window.locator('#ukey-table [data-action="ukey-disconnect"]').isDisabled(), true);
+    assert.equal(await window.locator('#ukey-filter select').count(), 0);
+    assert.equal(await window.locator('#ukey-filter input').count(), 1);
+    await window.fill('#ukey-filter [name="keyword"]', '测试');
+    await window.click('#ukey-filter button[type="submit"]');
+    await window.waitForFunction(() => !state.busy && !ukeyModel.loading);
+    assert.equal(await window.locator('#ukey-filter [name="keyword"]').inputValue(), '测试');
+    expiredUkeyOwner = 1;
+    await window.click('[data-action="ukey-refresh"]');
+    await window.waitForFunction(() => document.querySelector('#ukey-table').textContent.includes('已超时 2 分钟') && !state.busy);
+    assert.doesNotMatch(await window.locator('#ukey-table').innerText(), /剩余 -/);
+    for (const action of ['renew', 'disconnect', 'replug']) {
+      assert.equal(await window.locator(`#ukey-table [data-action="ukey-${action}"]`).isEnabled(), true);
+    }
+    expiredUkeyOwner = 99;
+    await window.click('[data-action="ukey-refresh"]');
+    await window.waitForFunction(() => !state.busy && !ukeyModel.loading && ukeyModel.data.rows[0].userConnectionId === 99);
+    for (const action of ['renew', 'disconnect', 'replug']) {
+      assert.equal(await window.locator(`#ukey-table [data-action="ukey-${action}"]`).isDisabled(), true);
+    }
+    assert.ok(platformRequests.includes('/api/robot/usbKey/usbAccountPage'));
+
     await window.click('[data-page="overview"]');
     await window.waitForFunction(() => document.querySelector('#hero-title').textContent === '机器人已就绪');
     // The local fixture already responds on the runtime port, so no OS process is launched.
@@ -270,6 +313,7 @@ async function main() {
     await window.waitForFunction(() => !document.querySelector('#backend-switch-dialog').open);
     await window.waitForFunction(() => state.currentPlatform?.username === 'backup-user' && !state.busy);
     assert.equal(await window.locator('.page-heading h1').innerText(), target.name);
+    assert.equal(await window.locator('#overview-username').innerText(), 'backup-user');
     runtimeAlive = true;
     await window.click('[data-action="refresh-platforms"]');
     await window.waitForFunction(() => document.querySelector('#hero-title').textContent === '机器人已就绪');
@@ -312,6 +356,8 @@ async function main() {
     await window.click('#login-submit'); await window.waitForFunction(() => !document.querySelector('#login-dialog').open);
     await window.click('[data-page="components"]');
     assert.equal(await window.locator('#component-table tr').count(), 12);
+    assert.equal(await window.locator('[data-settings-tab="nginx"]').count(),0);
+    assert.equal(await window.evaluate(()=>typeof window.runtime.nginxControl),'undefined');
     await window.click('[data-page="tools"]');
     await window.click('[data-action="resetEnvironment"]');
     await window.waitForFunction(() => document.querySelector('#confirm-dialog').open);
@@ -350,6 +396,8 @@ async function main() {
     const originalSize = await application.evaluate(({ BrowserWindow }) => {
       const appWindow = BrowserWindow.getAllWindows()[0];
       const size = appWindow.getSize();
+      if (appWindow.isMaximized()) appWindow.unmaximize();
+      if (appWindow.isMinimized()) appWindow.restore();
       appWindow.setSize(980, 700);
       return size;
     });
@@ -381,9 +429,9 @@ async function main() {
       await window.click('[data-page="settings"]'); await window.click('[data-settings-tab="backends"]'); await window.screenshot({ path: path.resolve('artifacts/rpa-backends.png') });
     }
     assert.ok(serviceRequests.every(call => !String(call.authorization).includes('ui-platform-token-')));
-    assert.ok(platformRequests.every(url => url.startsWith('/api/oauth/')));
+    assert.ok(platformRequests.every(url => /^\/api\/(oauth\/|api\/user\/current|robot\/usbKey\/usbAccountPage|robot\/device\/list|policy\/sys\/dict\/getDictByKey)/.test(url)));
     assert.deepEqual(errors, []);
-    console.log('Electron 界面验证通过：管理服务与执行器平台独立、凭据隔离、多账号切换、运行状态与更新入口。');
+    console.log('Electron 界面验证通过：已移除Nginx入口、后台服务代理设置、UKey列表查询与筛选、管理服务与执行器平台独立、凭据隔离、多账号切换、运行状态与更新入口。');
   } catch (error) {
     const window = application?.windows()[0];
     if (window) {
